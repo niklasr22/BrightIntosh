@@ -478,6 +478,15 @@ struct BasicSettings: View {
                     })
 #if DEBUG
                 Section(header: Text("Dev").bold()) {
+                    Button("Reset welcome screen (shown on next launch)") {
+                        UserDefaults.standard.removeObject(forKey: "agreementAccepted")
+                    }
+                    Button("Revoke PROLED risk consent") {
+                        BrightIntoshSettings.shared.setBrightintoshActive(
+                            false, reason: "PROLED risk consent revoked"
+                        )
+                        UserDefaults.standard.removeObject(forKey: ProLEDRiskConsent.key)
+                    }
                     Button("Show brightness failure prompt") {
                         Task {
                             await presentBrightnessFailurePrompt(reason: "Manually triggered from Debug settings.")

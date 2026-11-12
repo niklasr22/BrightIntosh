@@ -74,7 +74,6 @@ class BrightIntoshAppDelegate: NSObject {
         NSApplication.shared.activate(ignoringOtherApps: true)
         let controller = WelcomeWindowController(supportedDevice: supportedDevice)
         NSApp.runModal(for: controller.window!)
-        UserDefaults.standard.set(true, forKey: "agreementAccepted")
     }
     
     func showSettingsWindow() {
