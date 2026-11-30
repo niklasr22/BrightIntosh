@@ -1,0 +1,40 @@
+name: Build BrightIntosh DMG
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build BrightIntosh App
+        run: |
+          xcodebuild -project BrightIntosh.xcodeproj \
+            -scheme BrightIntosh \
+            -configuration Release \
+            -derivedDataPath ./build \
+            CODE_SIGN_IDENTITY="-" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Ad-hoc Sign and Create DMG
+        run: |
+          APP_PATH=$(find ./build/Build/Products/Release -name "BrightIntosh.app" -maxdepth 2 | head -n 1)
+          codesign --force --deep --sign - "$APP_PATH"
+          mkdir -p ./dmg_stage
+          cp -R "$APP_PATH" ./dmg_stage/
+          ln -s /Applications ./dmg_stage/Applications
+          hdiutil create -volname "BrightIntosh" \
+            -srcfolder ./dmg_stage \
+            -ov -format UDZO \
+            BrightIntosh.dmg
+
+      - name: Upload DMG Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BrightIntosh-DMG
+          path: BrightIntosh.dmg
