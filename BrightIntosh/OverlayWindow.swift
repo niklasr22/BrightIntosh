@@ -168,6 +168,26 @@ final class OverlayWindowController: NSWindowController, NSWindowDelegate {
         fatalError("init(coder:) has not been implemented")
     }
     
+    private var lastRecordedOcclusionVisible: Bool?
+
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        guard !fullsize, let window else { return }
+        let visible = window.occlusionState.contains(.visible)
+        guard visible != lastRecordedOcclusionVisible else { return }
+        let isInitialState = lastRecordedOcclusionVisible == nil
+        lastRecordedOcclusionVisible = visible
+        // Initial "not visible -> visible" after ordering in is expected and not worth recording.
+        guard !(isInitialState && visible) else { return }
+        BrightnessDiagnosticHistory.record(
+            "HDR trigger for display \(screen.displayId.map(String.init) ?? "none") became " +
+            "\(visible ? "visible" : "occluded"); foreground " +
+            "\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "unavailable"), " +
+            "max EDR \(String(format: "%.4f", screen.maximumExtendedDynamicRangeColorComponentValue)), " +
+            "window \(window.windowNumber), frame \(window.frame), on display " +
+            "\(window.screen?.displayId.map(String.init) ?? "none")"
+        )
+    }
+
     func windowDidMove(_ notification: Notification) {
         guard !fullsize else { return }
         
