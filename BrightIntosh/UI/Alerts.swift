@@ -53,9 +53,11 @@ private final class ForegroundAlertSession: NSObject, NSWindowDelegate {
             panel.delegate = self
             panel.level = .modalPanel
             panel.center()
-            NSApp.activate(ignoringOtherApps: true)
+            // As a menu bar app BrightIntosh is usually inactive; activate it so the
+            // panel comes to the front instead of opening behind other apps' windows.
+            NSApp.activate()
             panel.orderFrontRegardless()
-            panel.makeKey()
+            panel.makeKeyAndOrderFront(nil)
         }
     }
 
@@ -70,6 +72,7 @@ private final class ForegroundAlertSession: NSObject, NSWindowDelegate {
         panel.titlebarAppearsTransparent = false
         panel.titlebarSeparatorStyle = .none
         panel.isFloatingPanel = true
+        panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = false
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -312,7 +315,7 @@ func scheduleLimitedDisplayPresetPrompt(reason: String, while isStillFailing: @e
         BrightnessDiagnosticHistory.record("Showing display preset prompt: \(reason)")
 
         let response = await presentForegroundAlert(
-            style: .informational,
+            style: .warning,
             title: String(localized: "Your display preset limits HDR brightness"),
             message: String(localized: "BrightIntosh needs the full HDR range of your display. In System Settings > Displays, set Preset to \"Apple XDR Display (P3-1600 nits)\"."),
             buttonTitles: [
