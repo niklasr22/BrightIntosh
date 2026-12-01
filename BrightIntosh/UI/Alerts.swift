@@ -293,6 +293,40 @@ private final class BrightnessFailurePromptCoordinator {
 }
 
 @MainActor
+func scheduleLimitedDisplayPresetPrompt(reason: String, while isStillFailing: @escaping @MainActor () -> Bool) {
+    Task { @MainActor in
+        for _ in 0..<60 {
+            guard isStillFailing() else { return }
+            try? await Task.sleep(for: .seconds(2))
+        }
+        guard isStillFailing() else { return }
+        SupportReportContext.lastBrightnessFailureReason = reason
+
+        let promptVersionKey = "limitedDisplayPresetPromptVersion"
+        let defaults = BrightIntoshSettings.defaults
+        guard defaults.string(forKey: promptVersionKey) != appVersion else {
+            BrightnessDiagnosticHistory.record("Display preset prompt already shown for this version: \(reason)")
+            return
+        }
+        defaults.set(appVersion, forKey: promptVersionKey)
+        BrightnessDiagnosticHistory.record("Showing display preset prompt: \(reason)")
+
+        let response = await presentForegroundAlert(
+            style: .informational,
+            title: String(localized: "Your display preset limits HDR brightness"),
+            message: String(localized: "BrightIntosh needs the full HDR range of your display. In System Settings > Displays, set Preset to \"Apple XDR Display (P3-1600 nits)\"."),
+            buttonTitles: [
+                String(localized: "Open Display Settings"),
+                String(localized: "Not Now"),
+            ]
+        )
+        guard response == .alertFirstButtonReturn,
+              let url = URL(string: "x-apple.systempreferences:com.apple.Displays-Settings.extension") else { return }
+        NSWorkspace.shared.open(url)
+    }
+}
+
+@MainActor
 func presentBrightnessFailurePrompt(reason: String) async {
     await BrightnessFailurePromptCoordinator.shared.present(reason: reason)
 }

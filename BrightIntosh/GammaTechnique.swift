@@ -198,6 +198,9 @@ final class GammaTechnique: BrightnessTechnique {
     private let hdrEngagementTimeout: TimeInterval = 10
     private let hdrTriggerRetentionDuration: TimeInterval = 30
     private let maxConsecutiveGammaRecoveryAttempts = 3
+    /// XDR presets report a potential EDR of 16; presets such as "Apple Display (P3-600 nits)"
+    /// cap it around 5, and macOS then does not engage HDR for the trigger.
+    private let limitedPresetPotentialEdrThreshold: CGFloat = 8
     private let gammaConflictConfirmationDuration: TimeInterval = 6
 
     nonisolated static func restoreSystemColorState() {
@@ -1210,14 +1213,24 @@ final class GammaTechnique: BrightnessTechnique {
         if case .monitoringUnavailable = state.hdrState { return }
         state.hdrState = .monitoringUnavailable
         notifyHDRCooldownEnded(displayId: displayId)
-        let reason = "Display \(displayId) has not recovered HDR after retaining and recreating its trigger."
+        let potentialEdr = screen.maximumPotentialExtendedDynamicRangeColorComponentValue
+        let presetLimitsHeadroom = potentialEdr < limitedPresetPotentialEdrThreshold
+        let reason = "Display \(displayId) has not recovered HDR after retaining and recreating its trigger." +
+            (presetLimitsHeadroom
+                ? " Potential EDR \(String(format: "%.2f", potentialEdr)) suggests a display preset that limits HDR headroom."
+                : "")
         recordHDRRecovery(screen: screen, displayId: displayId, message: reason + " Monitoring for recovery.")
-        scheduleBrightnessFailurePrompt(reason: reason) { [weak self, weak state] in
+        let isStillFailing: @MainActor () -> Bool = { [weak self, weak state] in
             guard let self, let state, self.isEnabled,
                   self.displayRecoveryStates[displayId] === state,
                   CGDisplayIsAsleep(displayId) == 0,
                   case .monitoringUnavailable = state.hdrState else { return false }
             return true
+        }
+        if presetLimitsHeadroom {
+            scheduleLimitedDisplayPresetPrompt(reason: reason, while: isStillFailing)
+        } else {
+            scheduleBrightnessFailurePrompt(reason: reason, while: isStillFailing)
         }
     }
 
