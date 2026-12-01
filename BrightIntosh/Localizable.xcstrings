@@ -6756,6 +6756,180 @@
           }
         }
       }
+    },
+    "Your display preset limits HDR brightness" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Display-Preset begrenzt die HDR-Helligkeit"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your display preset limits HDR brightness"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El preajuste de tu pantalla limita el brillo HDR"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le préréglage de votre écran limite la luminosité HDR"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il preset del tuo display limita la luminosità HDR"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ディスプレイのプリセットが HDR の明るさを制限しています"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A predefinição do seu ecrã limita o brilho HDR"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的显示器预设限制了 HDR 亮度"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的顯示器預設限制了 HDR 亮度"
+          }
+        }
+      }
+    },
+    "BrightIntosh needs the full HDR range of your display. In System Settings > Displays, set Preset to \"Apple XDR Display (P3-1600 nits)\"." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BrightIntosh benötigt den vollen HDR-Bereich deines Displays. Wähle in den Systemeinstellungen > Displays bei „Preset“ die Option „Apple XDR Display (P3-1600 nits)“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BrightIntosh needs the full HDR range of your display. In System Settings > Displays, set Preset to \"Apple XDR Display (P3-1600 nits)\"."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BrightIntosh necesita todo el rango HDR de tu pantalla. En Ajustes del Sistema > Pantallas, establece el preajuste en \"Apple XDR Display (P3-1600 nits)\"."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BrightIntosh a besoin de toute la plage HDR de votre écran. Dans Réglages Système > Moniteurs, choisissez le préréglage « Apple XDR Display (P3-1600 nits) »."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BrightIntosh ha bisogno dell’intera gamma HDR del tuo display. In Impostazioni di Sistema > Monitor, imposta il preset su \"Apple XDR Display (P3-1600 nits)\"."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BrightIntosh にはディスプレイの HDR 範囲全体が必要です。システム設定 > ディスプレイで、プリセットを「Apple XDR Display (P3-1600 nits)」に設定してください。"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O BrightIntosh precisa de toda a gama HDR do seu ecrã. Em Definições do Sistema > Ecrãs, defina a predefinição como \"Apple XDR Display (P3-1600 nits)\"."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BrightIntosh 需要显示器的完整 HDR 范围。请在“系统设置”>“显示器”中将预设设为“Apple XDR Display (P3-1600 nits)”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BrightIntosh 需要顯示器的完整 HDR 範圍。請在「系統設定」>「顯示器」中將預設設為「Apple XDR Display (P3-1600 nits)」。"
+          }
+        }
+      }
+    },
+    "Open Display Settings" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Display-Einstellungen öffnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Display Settings"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir ajustes de pantalla"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir les réglages des moniteurs"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri impostazioni Monitor"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ディスプレイ設定を開く"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir definições de ecrã"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开显示器设置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打開顯示器設定"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
