@@ -8,9 +8,11 @@ import CoreGraphics
 
 class GammaTable: CustomStringConvertible {
     static let tableSize: UInt32 = 256
-    /// Gamma endpoints below this value mean the display is currently faded out (near black).
-    /// Kept low so deliberately dimmed gamma setups are still treated as a normal baseline.
-    static let fadedOutEndpointThreshold: CGGammaValue = 0.1
+    /// Gamma endpoints below this value mean the display is currently faded out.
+    /// macOS fades (sleep, lock, reconfiguration) ramp through intermediate values, so a low
+    /// threshold could capture a partially faded table as the baseline and leave the screen dark.
+    /// The trade-off: a display deliberately dimmed below this via gamma is not boosted.
+    static let fadedOutEndpointThreshold: CGGammaValue = 0.25
 
     var redTable: [CGGammaValue] = [CGGammaValue](repeating: 0, count: Int(tableSize))
     var greenTable: [CGGammaValue] = [CGGammaValue](repeating: 0, count: Int(tableSize))
