@@ -480,7 +480,17 @@ struct BasicSettings: View {
                 Section(header: Text("Dev").bold()) {
                     Button("Show brightness failure prompt") {
                         Task {
-                            await presentBrightnessFailurePrompt(reason: "Manually triggered from Debug settings.")
+                            await presentBrightnessFailurePrompt(reason: "Manually triggered from Debug settings.", ignoringLimits: true)
+                        }
+                    }
+                    Button("Show display preset prompt") {
+                        Task {
+                            await presentLimitedDisplayPresetPrompt(reason: "Manually triggered from Debug settings.", ignoringLimits: true)
+                        }
+                    }
+                    Button("Reset prompt limits") {
+                        for key in ["limitedDisplayPresetPromptVersion", "brightnessFailurePromptVersion", "brightnessFailurePromptDate"] {
+                            BrightIntoshSettings.defaults.removeObject(forKey: key)
                         }
                     }
                 }

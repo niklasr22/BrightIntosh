@@ -8,7 +8,12 @@ import CoreGraphics
 
 class GammaTable: CustomStringConvertible {
     static let tableSize: UInt32 = 256
-    
+    /// Gamma endpoints below this value mean the display is currently faded out.
+    /// macOS fades (sleep, lock, reconfiguration) ramp through intermediate values, so a low
+    /// threshold could capture a partially faded table as the baseline and leave the screen dark.
+    /// The trade-off: a display deliberately dimmed below this via gamma is not boosted.
+    static let fadedOutEndpointThreshold: CGGammaValue = 0.25
+
     var redTable: [CGGammaValue] = [CGGammaValue](repeating: 0, count: Int(tableSize))
     var greenTable: [CGGammaValue] = [CGGammaValue](repeating: 0, count: Int(tableSize))
     var blueTable: [CGGammaValue] = [CGGammaValue](repeating: 0, count: Int(tableSize))
@@ -99,6 +104,12 @@ class GammaTable: CustomStringConvertible {
     private var maximumValue: CGGammaValue {
         max(redTable.max() ?? 0, greenTable.max() ?? 0, blueTable.max() ?? 0)
     }
+
+    /// True when every channel's endpoint is near black, i.e. this table is a fade-out state
+    /// rather than a usable neutral baseline.
+    var isFadedOut: Bool {
+        max(redTable.last ?? 0, greenTable.last ?? 0, blueTable.last ?? 0) < Self.fadedOutEndpointThreshold
+    }
 }
 
 @MainActor
@@ -150,6 +161,7 @@ final class GammaTechnique: BrightnessTechnique {
         var task: Task<Void, Never>?
         var upwardAdjustmentTask: Task<Void, Never>?
         var pendingUpwardFactor: Float?
+        var supersededUpwardProposals = 0
     }
 
     private struct GammaApplicationContext {
@@ -163,6 +175,10 @@ final class GammaTechnique: BrightnessTechnique {
     private var displayRecoveryStates: [CGDirectDisplayID: DisplayRecoveryState] = [:]
     private var gammaCaptureFailures: [CGDirectDisplayID: String] = [:]
     private var gammaConflictDisplayIds: Set<CGDirectDisplayID> = []
+    /// Displays whose current gamma table was faded out when we tried to capture a baseline.
+    private var deferredGammaCaptureDisplayIds: Set<CGDirectDisplayID> = []
+    /// Displays whose live gamma table is currently faded out; integrity repairs pause for them.
+    private var fadedOutDisplayIds: Set<CGDirectDisplayID> = []
     private var lastFailureState: String?
     private var hdrRecoverySummaries: [CGDirectDisplayID: (onset: String, beforeRecreation: String?, latest: String)] = [:]
     private var integrityPollTask: Task<Void, Never>?
@@ -185,6 +201,9 @@ final class GammaTechnique: BrightnessTechnique {
     private let hdrEngagementTimeout: TimeInterval = 10
     private let hdrTriggerRetentionDuration: TimeInterval = 30
     private let maxConsecutiveGammaRecoveryAttempts = 3
+    /// XDR presets report a potential EDR of 16; presets such as "Apple Display (P3-600 nits)"
+    /// cap it around 5, and macOS then does not engage HDR for the trigger.
+    private let limitedPresetPotentialEdrThreshold: CGFloat = 8
     private let gammaConflictConfirmationDuration: TimeInterval = 6
 
     nonisolated static func restoreSystemColorState() {
@@ -223,6 +242,22 @@ final class GammaTechnique: BrightnessTechnique {
             guard let gammaTable = GammaTable.createFromCurrentGammaTable(displayId: displayId) else {
                 handleGammaCaptureFailure(displayId: displayId)
                 return
+            }
+            // Never adopt a faded-out table as the neutral baseline: boosting it keeps the screen
+            // dark and restoring it later would black out the display. Retry once the fade ends.
+            guard !gammaTable.isFadedOut else {
+                if deferredGammaCaptureDisplayIds.insert(displayId).inserted {
+                    BrightnessDiagnosticHistory.record(
+                        "Deferring gamma capture for display \(displayId): current table is faded out " +
+                        "(\(gammaTable)); retrying until it returns"
+                    )
+                }
+                return
+            }
+            if deferredGammaCaptureDisplayIds.remove(displayId) != nil {
+                BrightnessDiagnosticHistory.record(
+                    "Display \(displayId) gamma returned from a fade; capturing its baseline"
+                )
             }
             gammaTables[displayId] = gammaTable
             if gammaCaptureFailures.removeValue(forKey: displayId) != nil {
@@ -363,6 +398,7 @@ final class GammaTechnique: BrightnessTechnique {
             .union(displayRecoveryStates.keys)
             .union(gammaCaptureFailures.keys)
             .union(gammaConflictDisplayIds)
+            .union(deferredGammaCaptureDisplayIds)
         let removedDisplayIds = trackedDisplayIds.filter {
             !activeDisplayIds.contains($0)
         }
@@ -424,6 +460,8 @@ final class GammaTechnique: BrightnessTechnique {
             state.upwardAdjustmentTask?.cancel()
         }
         fadeStates.removeAll()
+        deferredGammaCaptureDisplayIds.removeAll()
+        fadedOutDisplayIds.removeAll()
 
         for displayId in displayRecoveryStates.keys {
             notifyHDRCooldownEnded(displayId: displayId)
@@ -450,6 +488,8 @@ final class GammaTechnique: BrightnessTechnique {
         displayRecoveryStates.removeValue(forKey: displayId)
         gammaCaptureFailures.removeValue(forKey: displayId)
         gammaConflictDisplayIds.remove(displayId)
+        deferredGammaCaptureDisplayIds.remove(displayId)
+        fadedOutDisplayIds.remove(displayId)
         notifyHDRCooldownEnded(displayId: displayId)
         closeHDROverlay(displayId: displayId)
         if let gammaTable = gammaTables[displayId] {
@@ -641,14 +681,22 @@ final class GammaTechnique: BrightnessTechnique {
            abs(pendingFactor - proposedFactor) <= gammaFactorEpsilon {
             return
         }
+        // EDR ramps emit dozens of parameter changes within a few hundred milliseconds.
+        // Log only the first deferral of a burst so the bounded history keeps useful context.
+        let isFirstDeferralOfBurst = state.upwardAdjustmentTask == nil
         state.upwardAdjustmentTask?.cancel()
         state.pendingUpwardFactor = proposedFactor
-        BrightnessDiagnosticHistory.record(
-            "Deferring upward gamma for display \(displayId) until EDR stabilizes; " +
-            "factor \(String(format: "%.4f", initialFactor)) -> " +
-            "\(String(format: "%.4f", proposedFactor)), max EDR " +
-            "\(String(format: "%.4f", inputEdr)), reason \(reason.rawValue)"
-        )
+        if isFirstDeferralOfBurst {
+            state.supersededUpwardProposals = 0
+            BrightnessDiagnosticHistory.record(
+                "Deferring upward gamma for display \(displayId) until EDR stabilizes; " +
+                "factor \(String(format: "%.4f", initialFactor)) -> " +
+                "\(String(format: "%.4f", proposedFactor)), max EDR " +
+                "\(String(format: "%.4f", inputEdr)), reason \(reason.rawValue)"
+            )
+        } else {
+            state.supersededUpwardProposals += 1
+        }
 
         state.upwardAdjustmentTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -695,7 +743,8 @@ final class GammaTechnique: BrightnessTechnique {
                 "Applying stabilized upward gamma for display \(displayId); " +
                 "factor \(String(format: "%.4f", currentFactor)) -> " +
                 "\(String(format: "%.4f", stabilizedFactor)), max EDR " +
-                "\(String(format: "%.4f", currentEdr))"
+                "\(String(format: "%.4f", currentEdr)) after \(state.supersededUpwardProposals) " +
+                "superseded proposals"
             )
             self.fadeGammaFactor(
                 displayId: displayId,
@@ -852,11 +901,18 @@ final class GammaTechnique: BrightnessTechnique {
 
             // HDR recovery can poll faster without accelerating gamma conflict detection.
             guard checkGamma else { continue }
+            // Don't re-apply the boosted table while the display is faded out.
+            guard !gammaIsFadedOut(displayId: displayId) else {
+                recoveryState.clearGammaConflict()
+                continue
+            }
             if let state = fadeStates[displayId],
                state.task == nil,
                state.upwardAdjustmentTask == nil,
                let targetFactor = state.targetFactor,
                abs(state.appliedFactor - targetFactor) <= gammaFactorEpsilon,
+               // Without a boost there is nothing to protect; don't fight other apps' dimming.
+               targetFactor > 1.0 + gammaFactorEpsilon,
                let gammaRecoveryDetails = reapplyGammaTableIfNeeded(
                    gammaTable,
                    displayId: displayId,
@@ -898,8 +954,23 @@ final class GammaTechnique: BrightnessTechnique {
         }
     }
 
+    private func gammaIsFadedOut(displayId: CGDirectDisplayID) -> Bool {
+        let fadedOut = GammaTable.createFromCurrentGammaTable(displayId: displayId)?.isFadedOut ?? false
+        if fadedOut, fadedOutDisplayIds.insert(displayId).inserted {
+            BrightnessDiagnosticHistory.record(
+                "Display \(displayId) gamma is faded out by the system or another app; " +
+                "pausing gamma repairs until it returns"
+            )
+        } else if !fadedOut, fadedOutDisplayIds.remove(displayId) != nil {
+            BrightnessDiagnosticHistory.record(
+                "Display \(displayId) gamma returned from a fade; resuming gamma repairs"
+            )
+        }
+        return fadedOut
+    }
+
     private func retryFailedGammaCaptures() {
-        for displayId in Array(gammaCaptureFailures.keys) {
+        for displayId in Array(gammaCaptureFailures.keys) + Array(deferredGammaCaptureDisplayIds) {
             guard isEnabled, let screen = screenForDisplay(displayId) else {
                 continue
             }
@@ -1145,14 +1216,24 @@ final class GammaTechnique: BrightnessTechnique {
         if case .monitoringUnavailable = state.hdrState { return }
         state.hdrState = .monitoringUnavailable
         notifyHDRCooldownEnded(displayId: displayId)
-        let reason = "Display \(displayId) has not recovered HDR after retaining and recreating its trigger."
+        let potentialEdr = screen.maximumPotentialExtendedDynamicRangeColorComponentValue
+        let presetLimitsHeadroom = potentialEdr < limitedPresetPotentialEdrThreshold
+        let reason = "Display \(displayId) has not recovered HDR after retaining and recreating its trigger." +
+            (presetLimitsHeadroom
+                ? " Potential EDR \(String(format: "%.2f", potentialEdr)) suggests a display preset that limits HDR headroom."
+                : "")
         recordHDRRecovery(screen: screen, displayId: displayId, message: reason + " Monitoring for recovery.")
-        scheduleBrightnessFailurePrompt(reason: reason) { [weak self, weak state] in
+        let isStillFailing: @MainActor () -> Bool = { [weak self, weak state] in
             guard let self, let state, self.isEnabled,
                   self.displayRecoveryStates[displayId] === state,
                   CGDisplayIsAsleep(displayId) == 0,
                   case .monitoringUnavailable = state.hdrState else { return false }
             return true
+        }
+        if presetLimitsHeadroom {
+            scheduleLimitedDisplayPresetPrompt(reason: reason, while: isStillFailing)
+        } else {
+            scheduleBrightnessFailurePrompt(reason: reason, while: isStillFailing)
         }
     }
 
@@ -1405,6 +1486,8 @@ final class GammaTechnique: BrightnessTechnique {
         report += " - Consecutive gamma recovery counts: \(consecutiveGammaRecoveries)\n"
         report += " - Gamma capture failures: \(gammaCaptureFailures)\n"
         report += " - Gamma-conflict isolated displays: \(gammaConflictDisplayIds.sorted())\n"
+        report += " - Gamma capture deferred (faded-out table): \(deferredGammaCaptureDisplayIds.sorted())\n"
+        report += " - Gamma repairs paused (display faded out): \(fadedOutDisplayIds.sorted())\n"
         report += " - Gamma-conflict grace remaining: \(max(0, Int(ceil(gammaConflictChecksAllowedAfter.timeIntervalSinceNow))))s\n"
         report += " - Integrity poll active: \(integrityPollTask != nil)\n"
     }
