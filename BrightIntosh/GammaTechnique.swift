@@ -162,6 +162,9 @@ final class GammaTechnique: BrightnessTechnique {
         var upwardAdjustmentTask: Task<Void, Never>?
         var pendingUpwardFactor: Float?
         var supersededUpwardProposals = 0
+        /// Latest time a deferred upward adjustment may be postponed to, so a display
+        /// whose EDR never settles still receives its upward gamma.
+        var upwardAdjustmentDeadline: Date?
     }
 
     private struct GammaApplicationContext {
@@ -189,6 +192,7 @@ final class GammaTechnique: BrightnessTechnique {
     private let gammaFadeFrameInterval: Duration = .milliseconds(16)
     private let gammaFactorEpsilon: Float = 0.001
     private let upwardGammaStabilizationDelay: Duration = .milliseconds(1500)
+    private let maximumUpwardGammaDeferral: TimeInterval = 5
     private let integrityPollInterval: Duration = .seconds(2)
     private let maximumIntegrityPollGap: TimeInterval = 10
     private let integrityPollResumeDelay: TimeInterval = 5
@@ -686,6 +690,11 @@ final class GammaTechnique: BrightnessTechnique {
         let isFirstDeferralOfBurst = state.upwardAdjustmentTask == nil
         state.upwardAdjustmentTask?.cancel()
         state.pendingUpwardFactor = proposedFactor
+        if state.upwardAdjustmentDeadline == nil {
+            state.upwardAdjustmentDeadline = Date().addingTimeInterval(maximumUpwardGammaDeferral)
+        }
+        let remainingDeferral = max(0, state.upwardAdjustmentDeadline?.timeIntervalSinceNow ?? 0)
+        let deferral = min(upwardGammaStabilizationDelay, .milliseconds(Int(remainingDeferral * 1000)))
         if isFirstDeferralOfBurst {
             state.supersededUpwardProposals = 0
             BrightnessDiagnosticHistory.record(
@@ -700,12 +709,13 @@ final class GammaTechnique: BrightnessTechnique {
 
         state.upwardAdjustmentTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            try? await Task.sleep(for: self.upwardGammaStabilizationDelay)
+            try? await Task.sleep(for: deferral)
             guard !Task.isCancelled, self.isEnabled else {
                 return
             }
             state.upwardAdjustmentTask = nil
             state.pendingUpwardFactor = nil
+            let deadlineReached = state.upwardAdjustmentDeadline.map { Date() >= $0 } ?? true
 
             guard let screen = self.screenForDisplay(displayId),
                   let gammaTable = self.gammaTables[displayId],
@@ -725,7 +735,7 @@ final class GammaTechnique: BrightnessTechnique {
                 referenceEdr: referenceEdr,
                 currentEdr: currentEdr
             )
-            guard abs(stabilizedFactor - proposedFactor) <= self.gammaFactorEpsilon else {
+            guard deadlineReached || abs(stabilizedFactor - proposedFactor) <= self.gammaFactorEpsilon else {
                 self.applyBoostedBrightness(
                     screen: screen, displayId: displayId, gammaTable: gammaTable, reason: reason
                 )
@@ -735,6 +745,7 @@ final class GammaTechnique: BrightnessTechnique {
                 state.appliedFactor,
                 state.targetFactor ?? state.appliedFactor
             )
+            state.upwardAdjustmentDeadline = nil
             guard stabilizedFactor > currentFactor + self.gammaFactorEpsilon else {
                 return
             }
@@ -763,6 +774,7 @@ final class GammaTechnique: BrightnessTechnique {
         state.upwardAdjustmentTask?.cancel()
         state.upwardAdjustmentTask = nil
         state.pendingUpwardFactor = nil
+        state.upwardAdjustmentDeadline = nil
     }
 
     private func updateDisplayBrightness(
