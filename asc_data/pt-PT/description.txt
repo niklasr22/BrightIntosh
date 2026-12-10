@@ -1,23 +1,29 @@
-Nota: Após um período experimental gratuito de três dias, a app deve ser desbloqueada através de uma compra única.
+Aproveite todo o brilho do ecrã XDR do seu MacBook Pro, até 1000 nits, em qualquer app.
 
-Esta aplicação de código aberto utiliza as capacidades HDR do seu MacBook Pro para aumentar o brilho máximo do seu display para qualquer aplicação!
-A app oferece várias configurações como níveis de brilho, atalhos e automações para tornar a sua experiência o mais conveniente possível.
+Normalmente, o macOS reserva o brilho extra do ecrã para conteúdos HDR. O BrightIntosh torna-o disponível a qualquer momento, para que possa trabalhar confortavelmente ao ar livre, junto a uma janela com sol ou em qualquer espaço luminoso. As teclas de brilho continuam a funcionar como sempre e o macOS mantém o controlo total do ecrã.
 
-O aumento de brilho pode ser limitado ou ficar temporariamente indisponível durante a reprodução de vídeos em ecrã inteiro.
+Experimente gratuitamente durante três dias. Depois disso, uma única compra desbloqueia o BrightIntosh para sempre. Sem subscrição.
 
-Os dispositivos suportados são:
+Funcionalidades:
+- Ative ou desative o brilho extra a partir da barra de menus ou da Central de controlo
+- Escolha com um controlo deslizante quanto brilho extra pretende
+- Atalhos de teclado
+- Automatizações: desative o aumento de brilho quando a bateria estiver fraca, ao desligar o carregador ou após um tempo definido
+- Abrir ao iniciar sessão
+- Abra as definições através da pesquisa Spotlight ao procurar "BrightIntosh Settings" ou com um atalho de teclado (predefinido: Cmd+Option+Shift+B)
+- Código aberto
 
-- MacBook Pro M5 de 2025 / 2026 (Identificador de Modelo: Mac17,2, Mac17,6, Mac17,7, Mac17,8, Mac17,9)
-- MacBook Pro M4 de 2024 (Identificadores de Modelo: Mac16,1, Mac16,5, Mac16,6, Mac16,7, Mac16,8)
-- MacBook Pro M3 de 2023 (Identificadores de Modelo: Mac15,3, Mac15,6, Mac15,7, Mac15,8, Mac15,9, Mac15,10, Mac15,11)
-- MacBook Pro M2 14" / 16" de 2023 (Identificadores de Modelo: Mac14,5, Mac14,6, Mac14,9, Mac14,10)
-- MacBook Pro M1 14" / 16" de 2021 (Identificadores de Modelo: MacBookPro18,1, MacBookPro18,2, MacBookPro18,3, MacBookPro18,4)
+Dispositivos suportados:
+- MacBook Pro M6 de 2026 (Identificador de modelo: Mac18,1)
+- MacBook Pro M5 PROLED de 2026 (Identificadores de modelo: Mac17,10, Mac17,11, Mac17,12, Mac17,13)
+- MacBook Pro M5 de 2025 / 2026 (Identificadores de modelo: Mac17,2, Mac17,6, Mac17,7, Mac17,8, Mac17,9)
+- MacBook Pro M4 de 2024 (Identificadores de modelo: Mac16,1, Mac16,5, Mac16,6, Mac16,7, Mac16,8)
+- MacBook Pro M3 de 2023 (Identificadores de modelo: Mac15,3, Mac15,6, Mac15,7, Mac15,8, Mac15,9, Mac15,10, Mac15,11)
+- MacBook Pro M2 14" / 16" de 2023 (Identificadores de modelo: Mac14,5, Mac14,6, Mac14,9, Mac14,10)
+- MacBook Pro M1 14" / 16" de 2021 (Identificadores de modelo: MacBookPro18,1, MacBookPro18,2, MacBookPro18,3, MacBookPro18,4)
 - Studio Display XDR (beta)
 - Pro Display XDR
 
-Indicadores bons são as seguintes duas questões: O display do seu MacBook tem um notch, e diz MacBook Pro na parte inferior do seu dispositivo?
+Não tem a certeza se o seu Mac é suportado? Se o ecrã do seu MacBook tiver um notch e na parte inferior estiver escrito MacBook Pro, é quase certo que sim.
 
-Funcionalidades:
-- Controle o brilho máximo da sua tela com um prático menu na barra de menu
-- Atalhos de teclado
-- Abra as configurações através da pesquisa Spotlight ao procurar "BrightIntosh Settings" ou um atalho de teclado (Padrão: Cmd+Option+Shift+B)
+O aumento de brilho pode ser limitado ou ficar temporariamente indisponível durante a reprodução de vídeos em ecrã inteiro.
