@@ -40,6 +40,7 @@ class StatusBarMenu : NSObject, NSMenuDelegate {
     private var brightnessValueDisplay: NSTextField!
     private var isTrackingBrightnessSlider = false
     private var trialExpiredItem: NSMenuItem!
+    private var trialRemainingItem: NSMenuItem!
     private var unsupportedDeviceItem: NSMenuItem!
     
     private var remainingTimePoller: Timer?
@@ -129,6 +130,12 @@ class StatusBarMenu : NSObject, NSMenuDelegate {
         trialExpiredItem.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: String(localized: "Your trial has expired"))
         trialExpiredItem.isHidden = true
         menu.addItem(trialExpiredItem)
+        
+        trialRemainingItem = NSMenuItem(title: "", action: #selector(openSettings), keyEquivalent: "")
+        trialRemainingItem.target = self
+        trialRemainingItem.image = NSImage(systemSymbolName: "clock", accessibilityDescription: String(localized: "Free Trial"))
+        trialRemainingItem.isHidden = true
+        menu.addItem(trialRemainingItem)
         
         if !BrightIntoshSettings.shared.hideMenuBarItem {
             createStatusBarItem()
@@ -460,7 +467,7 @@ class StatusBarMenu : NSObject, NSMenuDelegate {
         
         if let button = statusItem.button {
             button.image = NSImage(systemSymbolName: BrightIntoshSettings.shared.brightintoshActive ? "sun.max.circle.fill" : "sun.max.circle", accessibilityDescription: BrightIntoshSettings.shared.brightintoshActive ? "Increased brightness" : "Default brightness")
-            button.toolTip = titleString
+            button.toolTip = trialRemainingTitle().map { "\(titleString)\n\($0)" } ?? titleString
         }
         
         toggleIncreasedBrightnessItem.title = BrightIntoshSettings.shared.brightintoshActive ? String(localized: "Deactivate") : String(localized: "Activate")
@@ -485,7 +492,29 @@ class StatusBarMenu : NSObject, NSMenuDelegate {
         
         trialExpiredItem.isHidden = Authorizer.shared.isAllowed()
         
+        if let trialTitle = trialRemainingTitle() {
+            trialRemainingItem.title = trialTitle
+            trialRemainingItem.badge = NSMenuItemBadge(string: String(localized: "Unlock"))
+            trialRemainingItem.isHidden = false
+        } else {
+            trialRemainingItem.isHidden = true
+        }
+        
         unsupportedDeviceItem.isHidden = isSetupSupported()
+    }
+    
+    /// "Free trial: X days left" while an unpurchased trial is running, otherwise nil.
+    private func trialRemainingTitle() -> String? {
+#if STORE
+        guard EntitlementHandler.shared.status == .unauthorized,
+              TrialHandler.shared.status == .authorized,
+              let days = TrialHandler.shared.remainingDays, days > 0 else { return nil }
+        return days == 1
+            ? String(localized: "Free trial: 1 day left")
+            : String(localized: "Free trial: \(days) days left")
+#else
+        return nil
+#endif
     }
     
     private func reconcileBrightnessSliderMenuItems() {

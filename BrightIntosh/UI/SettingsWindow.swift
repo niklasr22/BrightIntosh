@@ -488,8 +488,18 @@ struct BasicSettings: View {
                             await presentLimitedDisplayPresetPrompt(reason: "Manually triggered from Debug settings.", ignoringLimits: true)
                         }
                     }
+                    Button("Show trial reminder") {
+                        Task {
+                            await TrialPromptCoordinator.shared.presentLastDayReminder()
+                        }
+                    }
                     Button("Reset prompt limits") {
-                        for key in ["limitedDisplayPresetPromptVersion", "brightnessFailurePromptVersion", "brightnessFailurePromptDate"] {
+                        for key in [
+                            "limitedDisplayPresetPromptVersion", "brightnessFailurePromptVersion", "brightnessFailurePromptDate",
+                            TrialPromptCoordinator.lastDayReminderShownKey, TrialPromptCoordinator.trialEndedPaywallShownKey,
+                            ReviewPrompter.activeDaysKey, ReviewPrompter.lastActiveDayKey,
+                            ReviewPrompter.lastProblemDateKey, ReviewPrompter.promptedVersionKey,
+                        ] {
                             BrightIntoshSettings.defaults.removeObject(forKey: key)
                         }
                     }

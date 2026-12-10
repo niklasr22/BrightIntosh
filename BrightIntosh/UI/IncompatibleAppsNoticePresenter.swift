@@ -39,6 +39,7 @@ final class IncompatibleAppsNoticePresenter {
             resetPresentedApps()
             return
         }
+        ReviewPrompter.recordProblem()
         
         let appNames = Set(incompatibleApps.map(\.displayName))
         guard appNames != lastPresentedAppNames else {
