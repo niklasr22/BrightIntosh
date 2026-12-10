@@ -210,7 +210,7 @@ func getScreenRefGamma(_ screen: NSScreen) -> (Float, Float) {
         let device = getModelIdentifier()
         if let device, proledDevices.contains(device) {
             // 2000 nits peak at 600 nits SDR; 1000 nits sustained full-screen
-            return (3.33, 0.6)
+            return (3.33, 0.55)
         }
         if let device,
             sdr600nitsDevices.contains(device)
