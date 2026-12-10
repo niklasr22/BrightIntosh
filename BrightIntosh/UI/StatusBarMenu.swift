@@ -125,13 +125,13 @@ class StatusBarMenu : NSObject, NSMenuDelegate {
         unsupportedDeviceItem.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: String(localized: "This device is incompatible"))
         menu.addItem(unsupportedDeviceItem)
         
-        trialExpiredItem = NSMenuItem(title: String(localized: "Your trial has expired"), action: #selector(openSettings), keyEquivalent: "")
+        trialExpiredItem = NSMenuItem(title: String(localized: "Your trial has expired"), action: #selector(openStore), keyEquivalent: "")
         trialExpiredItem.target = self
         trialExpiredItem.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: String(localized: "Your trial has expired"))
         trialExpiredItem.isHidden = true
         menu.addItem(trialExpiredItem)
         
-        trialRemainingItem = NSMenuItem(title: "", action: #selector(openSettings), keyEquivalent: "")
+        trialRemainingItem = NSMenuItem(title: "", action: #selector(openStore), keyEquivalent: "")
         trialRemainingItem.target = self
         trialRemainingItem.image = NSImage(systemSymbolName: "clock", accessibilityDescription: String(localized: "Free Trial"))
         trialRemainingItem.isHidden = true
@@ -629,6 +629,10 @@ class StatusBarMenu : NSObject, NSMenuDelegate {
     @objc func openSettings() {
         NSApplication.shared.activate(ignoringOtherApps: true)
         settingsWindowController.showWindow(self)
+    }
+    
+    @objc func openStore() {
+        NotificationCenter.default.post(name: .brightIntoshShowPaywall, object: nil)
     }
     
     @objc func setTimerAutomationDuration(_ sender: NSMenuItem) {

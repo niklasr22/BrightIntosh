@@ -175,7 +175,7 @@ extension BrightIntoshAppDelegate: NSApplicationDelegate {
             /* Show Settings Store Window, when user is not authorized */
             guard !Authorizer.shared.isAllowed() else { return }
             Task { @MainActor in
-                self.showSettingsWindow()
+                NotificationCenter.default.post(name: .brightIntoshShowPaywall, object: nil)
             }
         }
         

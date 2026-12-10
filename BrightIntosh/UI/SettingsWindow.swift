@@ -644,25 +644,60 @@ struct VersionView: View {
     }
 }
 
+enum SettingsTab: Hashable {
+    case store, general, acknowledgments
+}
+
 struct SettingsTabs: View {
     @Environment(\.isUnrestrictedUser) private var isUnrestrictedUser: Bool
+    @State private var selection: SettingsTab?
 
     var body: some View {
-        TabView {
+        TabView(selection: $selection) {
             #if STORE
                 if !isUnrestrictedUser {
                     BrightIntoshStoreView(showTrialExpiredWarning: true).tabItem {
                         Text("Store")
                     }
+                    .tag(SettingsTab?.some(.store))
                 }
             #endif
             BasicSettings().tabItem {
                 Text("General")
             }
+            .tag(SettingsTab?.some(.general))
             Acknowledgments().tabItem {
                 Text("Acknowledgments")
             }
+            .tag(SettingsTab?.some(.acknowledgments))
         }
+        .onAppear {
+            if selection == nil {
+                selection = defaultTab
+            }
+        }
+        .onChange(of: isUnrestrictedUser) {
+            if isUnrestrictedUser && selection == .store {
+                selection = .general
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .brightIntoshShowPaywall)) { _ in
+            if hasStoreTab {
+                selection = .store
+            }
+        }
+    }
+
+    private var hasStoreTab: Bool {
+        #if STORE
+            return !isUnrestrictedUser
+        #else
+            return false
+        #endif
+    }
+
+    private var defaultTab: SettingsTab {
+        hasStoreTab ? .store : .general
     }
 }
 

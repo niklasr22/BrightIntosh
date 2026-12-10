@@ -123,7 +123,7 @@ public class TrialHandler: ObservableObject {
 }
 
 extension Notification.Name {
-    /// Asks the app to bring up the store (the settings window opens on the Store tab for trial users).
+    /// Asks the app to open the settings window on the Store tab.
     static let brightIntoshShowPaywall = Notification.Name("de.brightintosh.showPaywall")
 }
 
