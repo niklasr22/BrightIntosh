@@ -95,7 +95,7 @@ public class TrialHandler: ObservableObject {
             let trialData = try await TrialData.getTrialData()
             let stillEntitledToTrial = trialData.stillEntitled()
             if !stillEntitledToTrial {
-                UserDefaults.standard.setValue(true, forKey: "trialExpired")
+                BrightIntoshSettings.defaults.set(true, forKey: "trialExpired")
             }
             remainingDays = stillEntitledToTrial ? trialData.getRemainingDays() : nil
             trialEnded = !stillEntitledToTrial

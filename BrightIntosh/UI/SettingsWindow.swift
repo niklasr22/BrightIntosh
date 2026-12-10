@@ -499,6 +499,7 @@ struct BasicSettings: View {
                             TrialPromptCoordinator.lastDayReminderShownKey, TrialPromptCoordinator.trialEndedPaywallShownKey,
                             ReviewPrompter.activeDaysKey, ReviewPrompter.lastActiveDayKey,
                             ReviewPrompter.lastProblemDateKey, ReviewPrompter.promptedVersionKey,
+                            "trialExpired",
                         ] {
                             BrightIntoshSettings.defaults.removeObject(forKey: key)
                         }
