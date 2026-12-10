@@ -1,13 +1,22 @@
-Note: After a free three-day trial the app needs to be unlocked via a one-time purchase.
+Unlock the full brightness of your MacBook Pro's XDR display, up to 1000 nits, in every app.
 
-This open-source application makes use of HDR capabilities of your MacBook Pro to increase the maximum brightness of your display for any app!
-The app provides various settings like brightness levels, shortcuts and automations to make your experience as convenient as possible.
+macOS normally saves the extra brightness of your display for HDR content. BrightIntosh makes it available all the time, so you can work comfortably outdoors, next to a sunny window or in any bright room. Your brightness keys keep working as usual, and macOS stays in full control of your display.
 
-Brightness boosting may be limited or temporarily unavailable during full-screen video playback.
+Try it free for three days. After that, a single one-time purchase unlocks BrightIntosh for good. No subscription.
 
-Supported devices are:
+Features:
+- Turn the extra brightness on or off from the menu bar or Control Center
+- Choose how much extra brightness you want with a slider
+- Keyboard shortcuts
+- Automations: turn the boost off when your battery runs low, when you unplug the charger, or after a set time
+- Launch at login
+- Open settings from Spotlight by searching "BrightIntosh Settings" or with a keyboard shortcut (default: Cmd+Option+Shift+B)
+- Open source
 
-- MacBook Pro M5 from 2025 / 2026 (Model identifier: Mac17,2, Mac17,6, Mac17,7, Mac17,8, Mac17,9) 
+Supported devices:
+- MacBook Pro M6 from 2026 (Model Identifier: Mac18,1)
+- MacBook Pro M5 PROLED from 2026 (Model Identifiers: Mac17,10, Mac17,11, Mac17,12, Mac17,13)
+- MacBook Pro M5 from 2025 / 2026 (Model Identifiers: Mac17,2, Mac17,6, Mac17,7, Mac17,8, Mac17,9)
 - MacBook Pro M4 from 2024 (Model Identifiers: Mac16,1, Mac16,5, Mac16,6, Mac16,7, Mac16,8)
 - MacBook Pro M3 from 2023 (Model Identifiers: Mac15,3, Mac15,6, Mac15,7, Mac15,8, Mac15,9, Mac15,10, Mac15,11)
 - MacBook Pro M2 14" / 16" from 2023 (Model Identifiers: Mac14,5, Mac14,6, Mac14,9, Mac14,10)
@@ -15,9 +24,6 @@ Supported devices are:
 - Studio Display XDR (beta)
 - Pro Display XDR
 
-Good indicators are the following two questions: Does the display of your MacBook have a notch, and does it say MacBook Pro on the underside of your device?
+Not sure if your Mac is supported? If your MacBook display has a notch and the underside says MacBook Pro, it almost certainly is.
 
-Features:
-- Control your maximum screen brightness with a handy menu bar
-- Keyboard shortcuts
-- Open settings through the Spotlight search by searching "BrightIntosh Settings" or a keyboard shortcut (Default: Cmd+Option+Shift+B)
+Brightness boosting may be limited or temporarily unavailable during full-screen video playback.

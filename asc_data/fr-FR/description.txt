@@ -1,13 +1,22 @@
-Remarque : Après un essai gratuit de trois jours, l'application doit être déverrouillée via un achat unique.
+Profitez de toute la luminosité de l'écran XDR de votre MacBook Pro, jusqu'à 1000 nits, dans toutes vos apps.
 
-Cette application open-source utilise les capacités HDR de votre MacBook Pro pour augmenter la luminosité maximale de votre écran pour n'importe quelle application !
-L'application propose divers paramètres tels que les niveaux de luminosité, les raccourcis et les automatisations pour rendre votre expérience aussi pratique que possible.
+Par défaut, macOS réserve la luminosité supplémentaire de votre écran aux contenus HDR. BrightIntosh la rend disponible en permanence, pour travailler confortablement en extérieur, près d'une fenêtre ensoleillée ou dans n'importe quelle pièce lumineuse. Vos touches de luminosité fonctionnent comme d'habitude et macOS garde le contrôle total de votre écran.
 
-L'augmentation de la luminosité peut être limitée ou temporairement indisponible lors de la lecture de vidéos en plein écran.
+Essayez-la gratuitement pendant trois jours. Ensuite, un achat unique débloque BrightIntosh définitivement. Sans abonnement.
 
-Les appareils pris en charge sont :
+Fonctionnalités :
+- Activez ou désactivez la luminosité supplémentaire depuis la barre des menus ou le Centre de contrôle
+- Choisissez le niveau de luminosité supplémentaire avec un curseur
+- Raccourcis clavier
+- Automatisations : désactivez l'augmentation de luminosité lorsque la batterie est faible, lorsque vous débranchez le chargeur ou après une durée définie
+- Lancement à l'ouverture de session
+- Ouvrez les réglages depuis Spotlight en cherchant "BrightIntosh Settings" ou avec un raccourci clavier (par défaut : Cmd+Option+Shift+B)
+- Open source
 
-- MacBook Pro M5 de 2025 / 2026 (Identifiant de modèle : Mac17,2, Mac17,6, Mac17,7, Mac17,8, Mac17,9)
+Appareils pris en charge :
+- MacBook Pro M6 de 2026 (Identifiant de modèle : Mac18,1)
+- MacBook Pro M5 PROLED de 2026 (Identifiants de modèle : Mac17,10, Mac17,11, Mac17,12, Mac17,13)
+- MacBook Pro M5 de 2025 / 2026 (Identifiants de modèle : Mac17,2, Mac17,6, Mac17,7, Mac17,8, Mac17,9)
 - MacBook Pro M4 de 2024 (Identifiants de modèle : Mac16,1, Mac16,5, Mac16,6, Mac16,7, Mac16,8)
 - MacBook Pro M3 de 2023 (Identifiants de modèle : Mac15,3, Mac15,6, Mac15,7, Mac15,8, Mac15,9, Mac15,10, Mac15,11)
 - MacBook Pro M2 14" / 16" de 2023 (Identifiants de modèle : Mac14,5, Mac14,6, Mac14,9, Mac14,10)
@@ -15,9 +24,6 @@ Les appareils pris en charge sont :
 - Studio Display XDR (bêta)
 - Pro Display XDR
 
-De bons indicateurs sont les deux questions suivantes : L'écran de votre MacBook a-t-il une encoche, et est-ce qu'il est inscrit MacBook Pro au dos de votre appareil ?
+Vous ne savez pas si votre Mac est compatible ? Si l'écran de votre MacBook a une encoche et qu'il est écrit MacBook Pro en dessous de l'appareil, il l'est très certainement.
 
-Caractéristiques :
-- Contrôlez votre luminosité maximale d'écran avec un menu pratique dans la barre de menus
-- Raccourcis clavier
-- Ouvrez les paramètres via la recherche Spotlight en cherchant "BrightIntosh Settings" ou un raccourci clavier (Par défaut : Cmd+Option+Shift+B)
+L'augmentation de la luminosité peut être limitée ou temporairement indisponible lors de la lecture de vidéos en plein écran.

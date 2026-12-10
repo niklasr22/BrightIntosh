@@ -1,23 +1,29 @@
-说明：在免费三天试用期后，应用需要通过一次性购买来解锁。
+在任何应用中释放 MacBook Pro XDR 显示屏的全部亮度，最高可达 1000 尼特。
 
-这是一个开源应用程序，利用您的 MacBook Pro 的 HDR 功能来提高显示器的最大亮度，适用于任何应用程序！
-此应用提供多种设置，如亮度级别、快捷方式和自动化，以使您的体验尽可能方便。
+macOS 通常只在播放 HDR 内容时才会使用显示屏的额外亮度。BrightIntosh 让这部分亮度随时可用，无论是在户外、阳光充足的窗边，还是在任何明亮的房间里，都能舒适地工作。亮度键照常使用，显示屏仍完全由 macOS 控制。
 
-全屏播放视频时，亮度增强功能可能受到限制或暂时无法使用。
+免费试用三天。之后只需一次性购买，即可永久解锁 BrightIntosh。无需订阅。
+
+功能：
+- 通过菜单栏或控制中心开启或关闭额外亮度
+- 使用滑块选择想要的额外亮度
+- 键盘快捷键
+- 自动化：在电池电量不足、拔下充电器或经过设定时间后自动关闭亮度增强
+- 登录时启动
+- 在 Spotlight 中搜索 "BrightIntosh 设置" 或使用键盘快捷键（默认：Cmd+Option+Shift+B）打开设置
+- 开源
 
 支持的设备：
-
-- 2025 / 2026 年之后的 MacBook Pro M5 (型号代码: Mac17,2, Mac17,6, Mac17,7, Mac17,8, Mac17,9)
-- 2024 年之后的 MacBook Pro M4 (型号代码: Mac16,1, Mac16,5, Mac16,6, Mac16,7, Mac16,8)
-- 2023 年之后的 MacBook Pro M3 (型号代码: Mac15,3, Mac15,6, Mac15,7, Mac15,8, Mac15,9, Mac15,10, Mac15,11)
-- 2023 年之后的 MacBook Pro M2 14" / 16" (型号代码: Mac14,5, Mac14,6, Mac14,9, Mac14,10)
-- 2021 年之后的 MacBook Pro M1 14" / 16" (型号代码: MacBookPro18,1, MacBookPro18,2, MacBookPro18,3, MacBookPro18,4)
+- 2026 年的 MacBook Pro M6（型号代码：Mac18,1）
+- 2026 年的 MacBook Pro M5 PROLED（型号代码：Mac17,10, Mac17,11, Mac17,12, Mac17,13）
+- 2025 / 2026 年的 MacBook Pro M5（型号代码：Mac17,2, Mac17,6, Mac17,7, Mac17,8, Mac17,9）
+- 2024 年的 MacBook Pro M4（型号代码：Mac16,1, Mac16,5, Mac16,6, Mac16,7, Mac16,8）
+- 2023 年的 MacBook Pro M3（型号代码：Mac15,3, Mac15,6, Mac15,7, Mac15,8, Mac15,9, Mac15,10, Mac15,11）
+- 2023 年的 MacBook Pro M2 14" / 16"（型号代码：Mac14,5, Mac14,6, Mac14,9, Mac14,10）
+- 2021 年的 MacBook Pro M1 14" / 16"（型号代码：MacBookPro18,1, MacBookPro18,2, MacBookPro18,3, MacBookPro18,4）
 - Studio Display XDR（测试版）
 - Pro Display XDR
 
-简单来说就是以下两个问题：您的 MacBook 显示器是否有凹口？设备底部是否标有 MacBook Pro？
+不确定您的 Mac 是否受支持？如果您的 MacBook 显示屏有刘海，并且机身底部标有 MacBook Pro，那么几乎可以肯定它受支持。
 
-特点：
-- 通过菜单栏控制您的最大屏幕亮度
-- 方便的键盘快捷键
-- 通过 Spotlight 搜索 "BrightIntosh 设置" 或键盘快捷键（默认：Cmd+Option+Shift+B）打开设置
+全屏播放视频时，亮度增强功能可能受到限制或暂时无法使用。

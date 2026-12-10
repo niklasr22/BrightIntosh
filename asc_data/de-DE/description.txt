@@ -1,12 +1,22 @@
-Hinweis: Nach einer kostenlosen dreitägigen Testphase muss die App durch einen einmaligen Kauf freigeschaltet werden.
+Nutzen Sie die volle Helligkeit des XDR-Displays Ihres MacBook Pro, bis zu 1000 Nits, in jeder App.
 
-Diese Open-Source-Anwendung nutzt die HDR-Funktionen Ihres MacBook Pro, um die maximale Helligkeit Ihres Displays für jede App zu erhöhen! Die App bietet verschiedene Einstellungen wie Helligkeitsstufen, Tastenkombinationen und Automatisierungen, um Ihr Erlebnis so bequem wie möglich zu gestalten.
+Normalerweise reserviert macOS die zusätzliche Helligkeit Ihres Displays für HDR-Inhalte. BrightIntosh macht sie jederzeit verfügbar, damit Sie draußen, am sonnigen Fenster oder in jedem hellen Raum angenehm arbeiten können. Ihre Helligkeitstasten funktionieren wie gewohnt, und macOS behält die volle Kontrolle über Ihr Display.
 
-Bei der Videowiedergabe im Vollbildmodus kann die Helligkeitsverstärkung eingeschränkt oder vorübergehend nicht verfügbar sein.
+Testen Sie die App drei Tage lang kostenlos. Danach schaltet ein einmaliger Kauf BrightIntosh dauerhaft frei. Kein Abo.
 
-Unterstützte Geräte sind:
+Funktionen:
+- Zusätzliche Helligkeit über die Menüleiste oder das Kontrollzentrum ein- und ausschalten
+- Mit einem Schieberegler festlegen, wie viel zusätzliche Helligkeit Sie möchten
+- Tastenkombinationen
+- Automatisierungen: Helligkeitsverstärkung bei niedrigem Akkustand, beim Trennen des Ladegeräts oder nach einer festgelegten Zeit ausschalten
+- Beim Anmelden starten
+- Einstellungen über die Spotlight-Suche öffnen, indem Sie nach "BrightIntosh Einstellungen" suchen, oder per Tastenkombination (Standard: Cmd+Option+Shift+B)
+- Open Source
 
-- MacBook Pro M5 von 2025 / 2026 (Modellbezeichner: Mac17,2, Mac17,6, Mac17,7, Mac17,8, Mac17,9) 
+Unterstützte Geräte:
+- MacBook Pro M6 von 2026 (Modellbezeichner: Mac18,1)
+- MacBook Pro M5 PROLED von 2026 (Modellbezeichner: Mac17,10, Mac17,11, Mac17,12, Mac17,13)
+- MacBook Pro M5 von 2025 / 2026 (Modellbezeichner: Mac17,2, Mac17,6, Mac17,7, Mac17,8, Mac17,9)
 - MacBook Pro M4 von 2024 (Modellbezeichner: Mac16,1, Mac16,5, Mac16,6, Mac16,7, Mac16,8)
 - MacBook Pro M3 von 2023 (Modellbezeichner: Mac15,3, Mac15,6, Mac15,7, Mac15,8, Mac15,9, Mac15,10, Mac15,11)
 - MacBook Pro M2 14" / 16" von 2023 (Modellbezeichner: Mac14,5, Mac14,6, Mac14,9, Mac14,10)
@@ -14,9 +24,6 @@ Unterstützte Geräte sind:
 - Studio Display XDR (Beta)
 - Pro Display XDR
 
-Gute Indikatoren sind die folgenden zwei Fragen: Hat das Display Ihres MacBook eine Aussparung, und steht MacBook Pro auf der Unterseite Ihres Geräts?
+Nicht sicher, ob Ihr Mac unterstützt wird? Wenn das Display Ihres MacBook eine Aussparung (Notch) hat und auf der Unterseite MacBook Pro steht, ist er so gut wie sicher kompatibel.
 
-Funktionen:
-- Steuern Sie Ihre maximale Bildschirmhelligkeit über eine praktische Menüleiste
-- Tastenkombinationen
-- Öffnen Sie die Einstellungen über die Spotlight-Suche, indem Sie nach "BrightIntosh Einstellungen" suchen oder eine Tastenkombination verwenden (Standard: Cmd+Option+Shift+B)
+Bei der Videowiedergabe im Vollbildmodus kann die Helligkeitsverstärkung eingeschränkt oder vorübergehend nicht verfügbar sein.
