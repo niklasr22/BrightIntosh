@@ -488,8 +488,39 @@ struct BasicSettings: View {
                             await presentLimitedDisplayPresetPrompt(reason: "Manually triggered from Debug settings.", ignoringLimits: true)
                         }
                     }
+                    Button("Trial: start now") {
+                        simulateTrial(startedHoursAgo: 0)
+                    }
+                    Button("Trial: last day") {
+                        simulateTrial(startedHoursAgo: 60)
+                    }
+                    Button("Trial: ended") {
+                        simulateTrial(startedHoursAgo: 96)
+                    }
+                    Button("Trial: use real date") {
+                        simulateTrial(startedHoursAgo: nil)
+                    }
+                    Button("Show trial reminder") {
+                        Task {
+                            await TrialPromptCoordinator.shared.presentLastDayReminder()
+                        }
+                    }
+                    Button("Simulate 3 good days") {
+                        BrightIntoshSettings.defaults.set(3, forKey: ReviewPrompter.activeDaysKey)
+                        BrightIntoshSettings.defaults.removeObject(forKey: ReviewPrompter.lastProblemDateKey)
+                        BrightIntoshSettings.defaults.removeObject(forKey: ReviewPrompter.promptedVersionKey)
+                    }
+                    Button("Simulate brightness problem") {
+                        ReviewPrompter.recordProblem()
+                    }
                     Button("Reset prompt limits") {
-                        for key in ["limitedDisplayPresetPromptVersion", "brightnessFailurePromptVersion", "brightnessFailurePromptDate"] {
+                        for key in [
+                            "limitedDisplayPresetPromptVersion", "brightnessFailurePromptVersion", "brightnessFailurePromptDate",
+                            TrialPromptCoordinator.lastDayReminderShownKey, TrialPromptCoordinator.trialEndedPaywallShownKey,
+                            ReviewPrompter.activeDaysKey, ReviewPrompter.lastActiveDayKey,
+                            ReviewPrompter.lastProblemDateKey, ReviewPrompter.promptedVersionKey,
+                            "trialExpired",
+                        ] {
                             BrightIntoshSettings.defaults.removeObject(forKey: key)
                         }
                     }
@@ -613,25 +644,60 @@ struct VersionView: View {
     }
 }
 
+enum SettingsTab: Hashable {
+    case store, general, acknowledgments
+}
+
 struct SettingsTabs: View {
     @Environment(\.isUnrestrictedUser) private var isUnrestrictedUser: Bool
+    @State private var selection: SettingsTab?
 
     var body: some View {
-        TabView {
+        TabView(selection: $selection) {
             #if STORE
                 if !isUnrestrictedUser {
                     BrightIntoshStoreView(showTrialExpiredWarning: true).tabItem {
                         Text("Store")
                     }
+                    .tag(SettingsTab?.some(.store))
                 }
             #endif
             BasicSettings().tabItem {
                 Text("General")
             }
+            .tag(SettingsTab?.some(.general))
             Acknowledgments().tabItem {
                 Text("Acknowledgments")
             }
+            .tag(SettingsTab?.some(.acknowledgments))
         }
+        .onAppear {
+            if selection == nil {
+                selection = defaultTab
+            }
+        }
+        .onChange(of: isUnrestrictedUser) {
+            if isUnrestrictedUser && selection == .store {
+                selection = .general
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .brightIntoshShowPaywall)) { _ in
+            if hasStoreTab {
+                selection = .store
+            }
+        }
+    }
+
+    private var hasStoreTab: Bool {
+        #if STORE
+            return !isUnrestrictedUser
+        #else
+            return false
+        #endif
+    }
+
+    private var defaultTab: SettingsTab {
+        hasStoreTab ? .store : .general
     }
 }
 
@@ -689,3 +755,22 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         NSApp.stopModal()
     }
 }
+
+#if DEBUG
+/// Moves the trial start (nil restores the real purchase date) and re-runs the access check.
+@MainActor
+private func simulateTrial(startedHoursAgo hours: Double?) {
+    let defaults = BrightIntoshSettings.defaults
+    if let hours {
+        defaults.set(Date.now.addingTimeInterval(-hours * 60 * 60), forKey: TrialData.debugTrialStartKey)
+    } else {
+        defaults.removeObject(forKey: TrialData.debugTrialStartKey)
+    }
+    for key in ["trialExpired", TrialPromptCoordinator.lastDayReminderShownKey, TrialPromptCoordinator.trialEndedPaywallShownKey] {
+        defaults.removeObject(forKey: key)
+    }
+    Task {
+        try? await ValidationCoordinator.shared.validateAccess()
+    }
+}
+#endif

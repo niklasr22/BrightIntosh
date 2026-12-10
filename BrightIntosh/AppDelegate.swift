@@ -67,6 +67,9 @@ class BrightIntoshAppDelegate: NSObject {
                 active,
                 reason: active ? "enabled by user" : "disabled by user"
             )
+            if active && BrightIntoshSettings.shared.brightintoshActive {
+                ReviewPrompter.requestReviewIfAppropriate()
+            }
         }
     }
     
@@ -148,6 +151,12 @@ extension BrightIntoshAppDelegate: NSApplicationDelegate {
         automationManager = AutomationManager()
         incompatibleAppsMonitor = IncompatibleAppsMonitor()
         hdrCooldownNoticeMonitor = HDRCooldownNoticeMonitor()
+        NotificationCenter.default.addObserver(forName: .brightIntoshShowPaywall, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.showSettingsWindow()
+            }
+        }
+        
         statusBarMenu = StatusBarMenu(automationManager: automationManager!, settingsWindowController: settingsWindowController, toggleBrightIntosh: toggleBrightIntosh)
         
         // Register global hotkeys
@@ -160,16 +169,23 @@ extension BrightIntoshAppDelegate: NSApplicationDelegate {
             }
 #endif
             print("Brightness: \(BrightIntoshSettings.shared.brightintoshActive ? "ON" : "OFF")")
+            if BrightIntoshSettings.shared.brightintoshActive {
+                ReviewPrompter.recordUsage()
+            }
             /* Show Settings Store Window, when user is not authorized */
             guard !Authorizer.shared.isAllowed() else { return }
             Task { @MainActor in
-                self.showSettingsWindow()
+                NotificationCenter.default.post(name: .brightIntoshShowPaywall, object: nil)
             }
         }
         
         BrightIntoshSettings.shared.addListener(setting: "showInDock", callback: {
             self.applyActivationPolicy()
         });
+        
+        if BrightIntoshSettings.shared.brightintoshActive {
+            ReviewPrompter.recordUsage()
+        }
         
         Task {
             addSettingsToIndex()

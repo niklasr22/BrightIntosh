@@ -209,6 +209,17 @@ private func presentForegroundAlert(
     ).response()
 }
 
+/// Returns true when the user chose to unlock BrightIntosh.
+@MainActor func presentTrialLastDayReminder() async -> Bool {
+    let response = await presentForegroundAlert(
+        style: .informational,
+        title: String(localized: "Your free trial ends soon"),
+        message: String(localized: "Less than a day of your BrightIntosh trial is left. Unlock BrightIntosh to keep the extra brightness."),
+        buttonTitles: [String(localized: "Unlock now"), String(localized: "Later")]
+    )
+    return response == .alertFirstButtonReturn
+}
+
 @MainActor func createBatteryAutomationContradictionAlert() -> NSAlert {
     let alert = NSAlert()
     alert.messageText = String(
@@ -303,6 +314,7 @@ func scheduleLimitedDisplayPresetPrompt(reason: String, while isStillFailing: @e
             try? await Task.sleep(for: .seconds(2))
         }
         guard isStillFailing() else { return }
+        ReviewPrompter.recordProblem()
         await presentLimitedDisplayPresetPrompt(reason: reason)
     }
 }
@@ -348,6 +360,7 @@ func scheduleBrightnessFailurePrompt(reason: String, while isStillFailing: @esca
             try? await Task.sleep(for: .seconds(2))
         }
         guard isStillFailing() else { return }
+        ReviewPrompter.recordProblem()
         await presentBrightnessFailurePrompt(reason: reason)
     }
 }

@@ -45,6 +45,7 @@ public class Authorizer: ObservableObject {
     func update(purchaseStatus: AuthorizationStatus, trialStatus: AuthorizationStatus) {
         status = max(purchaseStatus, trialStatus)
         print("Auth status updated: \(status)")
+        TrialPromptCoordinator.shared.evaluate(purchaseStatus: purchaseStatus, trialStatus: trialStatus)
     }
     
     func isAllowed() -> Bool {
