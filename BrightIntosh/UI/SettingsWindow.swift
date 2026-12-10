@@ -493,6 +493,14 @@ struct BasicSettings: View {
                             await TrialPromptCoordinator.shared.presentLastDayReminder()
                         }
                     }
+                    Button("Simulate 3 good days") {
+                        BrightIntoshSettings.defaults.set(3, forKey: ReviewPrompter.activeDaysKey)
+                        BrightIntoshSettings.defaults.removeObject(forKey: ReviewPrompter.lastProblemDateKey)
+                        BrightIntoshSettings.defaults.removeObject(forKey: ReviewPrompter.promptedVersionKey)
+                    }
+                    Button("Simulate brightness problem") {
+                        ReviewPrompter.recordProblem()
+                    }
                     Button("Reset prompt limits") {
                         for key in [
                             "limitedDisplayPresetPromptVersion", "brightnessFailurePromptVersion", "brightnessFailurePromptDate",
