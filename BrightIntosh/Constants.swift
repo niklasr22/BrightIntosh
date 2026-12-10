@@ -33,6 +33,7 @@ let externalXdrDisplays = ["Pro Display XDR", "Studio Display XDR", "C34H89x"]
 #else
 let externalXdrDisplays = ["Pro Display XDR", "Studio Display XDR"]
 #endif
+let proledDevices = ["Mac17,10", "Mac17,11", "Mac17,12", "Mac17,13"]
 let sdr600nitsDevices = ["Mac15,3", "Mac15,6", "Mac15,7", "Mac15,8", "Mac15,9", "Mac15,10", "Mac15,11", "Mac16,1", "Mac16,6", "Mac16,8", "Mac16,7", "Mac16,5", "Mac17,2", "Mac17,6", "Mac17,8", "Mac17,7", "Mac17,9", "Mac18,1", "Mac17,11", "Mac17,13", "Mac17,10", "Mac17,12"]
 
 struct Acknowledgment: Identifiable {

@@ -207,7 +207,12 @@ func isDeviceSupported() -> Bool {
 // Reference bonus gamma for a max EDR value
 func getScreenRefGamma(_ screen: NSScreen) -> (Float, Float) {
     if let displayId = screen.displayId, CGDisplayIsBuiltin(displayId) != 0 {
-        if let device = getModelIdentifier(),
+        let device = getModelIdentifier()
+        if let device, proledDevices.contains(device) {
+            // 2000 nits peak at 600 nits SDR; 1000 nits sustained full-screen
+            return (3.33, 0.6)
+        }
+        if let device,
             sdr600nitsDevices.contains(device)
         {
             return (2.66, 0.50)
