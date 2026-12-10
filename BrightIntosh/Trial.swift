@@ -59,7 +59,17 @@ public struct TrialData: Sendable {
         return false
     }
     
+#if DEBUG
+    /// Debug-only trial start date that replaces the app transaction's purchase date.
+    static let debugTrialStartKey = "debugTrialStart"
+#endif
+    
     static func getTrialData() async throws -> TrialData {
+#if DEBUG
+        if let debugStart = UserDefaults(suiteName: defaultsSuiteName)?.object(forKey: debugTrialStartKey) as? Date {
+            return TrialData(purchaseDate: debugStart, currentDate: Date.now)
+        }
+#endif
         do {
             let shared = try await AppTransaction.shared
             if case .verified(let appTransaction) = shared {

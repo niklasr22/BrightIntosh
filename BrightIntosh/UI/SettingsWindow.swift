@@ -488,6 +488,18 @@ struct BasicSettings: View {
                             await presentLimitedDisplayPresetPrompt(reason: "Manually triggered from Debug settings.", ignoringLimits: true)
                         }
                     }
+                    Button("Trial: start now") {
+                        simulateTrial(startedHoursAgo: 0)
+                    }
+                    Button("Trial: last day") {
+                        simulateTrial(startedHoursAgo: 60)
+                    }
+                    Button("Trial: ended") {
+                        simulateTrial(startedHoursAgo: 96)
+                    }
+                    Button("Trial: use real date") {
+                        simulateTrial(startedHoursAgo: nil)
+                    }
                     Button("Show trial reminder") {
                         Task {
                             await TrialPromptCoordinator.shared.presentLastDayReminder()
@@ -708,3 +720,22 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         NSApp.stopModal()
     }
 }
+
+#if DEBUG
+/// Moves the trial start (nil restores the real purchase date) and re-runs the access check.
+@MainActor
+private func simulateTrial(startedHoursAgo hours: Double?) {
+    let defaults = BrightIntoshSettings.defaults
+    if let hours {
+        defaults.set(Date.now.addingTimeInterval(-hours * 60 * 60), forKey: TrialData.debugTrialStartKey)
+    } else {
+        defaults.removeObject(forKey: TrialData.debugTrialStartKey)
+    }
+    for key in ["trialExpired", TrialPromptCoordinator.lastDayReminderShownKey, TrialPromptCoordinator.trialEndedPaywallShownKey] {
+        defaults.removeObject(forKey: key)
+    }
+    Task {
+        try? await ValidationCoordinator.shared.validateAccess()
+    }
+}
+#endif
