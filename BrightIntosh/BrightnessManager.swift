@@ -142,6 +142,12 @@ final class BrightnessManager: BrightnessManaging {
         BrightIntoshSettings.shared.brightintoshActive
     }
 
+    private static let lidClosedReason = "MacBook lid closed"
+    private static let lidOpenedReason = "MacBook lid opened"
+
+    /// Set when closing the lid switched brightness off, so opening it can switch it back on.
+    private var restoreAfterLidOpen = false
+
     private static var backendName: String {
         BrightIntoshSettings.shared.useAlternateBrightnessBackend ? "alternate" : "gamma"
     }
@@ -229,6 +235,11 @@ final class BrightnessManager: BrightnessManaging {
         BrightIntoshSettings.shared.addListener(setting: "brightintoshActive") {
             let reason = BrightIntoshSettings.shared.brightintoshActiveChangeReason ??
                 (self.activationRequested ? "setting enabled" : "setting disabled")
+            // Any change that isn't the lid itself means the user (or another
+            // automation) took over, so don't undo it when the lid opens.
+            if reason != Self.lidClosedReason && reason != Self.lidOpenedReason {
+                self.restoreAfterLidOpen = false
+            }
             if self.activationRequested {
                 self.activateImmediately(reason: reason)
             } else {
@@ -292,6 +303,8 @@ final class BrightnessManager: BrightnessManaging {
             return
         }
 
+        restoreAfterLidOpenIfNeeded()
+
         guard activationRequested else {
             return
         }
@@ -325,11 +338,13 @@ final class BrightnessManager: BrightnessManaging {
     @objc private func systemDidWake(_ notification: Notification) {
         SupportReportContext.lastSystemWake = Date()
         BrightnessDiagnosticHistory.record("System wake notification received")
+        restoreAfterLidOpenIfNeeded()
         reactivateAfterWake(reason: "system woke")
     }
 
     @objc private func screensDidWake(_ notification: Notification) {
         BrightnessDiagnosticHistory.record("Screens wake notification received")
+        restoreAfterLidOpenIfNeeded()
         reactivateAfterWake(reason: "screens woke")
     }
 
@@ -641,13 +656,33 @@ final class BrightnessManager: BrightnessManaging {
     }
 
     private func disableForClosedLid() {
-        deactivate(reason: "MacBook lid closed")
+        deactivate(reason: Self.lidClosedReason)
         if BrightIntoshSettings.shared.brightintoshActive {
+            restoreAfterLidOpen = true
             BrightIntoshSettings.shared.setBrightintoshActive(
                 false,
-                reason: "MacBook lid closed"
+                reason: Self.lidClosedReason
             )
         }
+    }
+
+    private func restoreAfterLidOpenIfNeeded() {
+        guard restoreAfterLidOpen, !activationRequested else {
+            return
+        }
+        guard BrightIntoshSettings.shared.disableWhenLidClosed,
+              Authorizer.shared.status != .unauthorized else {
+            restoreAfterLidOpen = false
+            return
+        }
+
+        displays = DisplaySnapshot.current()
+        guard !shouldDisableForClosedLid(current: displays) else {
+            return
+        }
+
+        restoreAfterLidOpen = false
+        BrightIntoshSettings.shared.setBrightintoshActive(true, reason: Self.lidOpenedReason)
     }
 
     func appendSupportDiagnostics(to report: inout String) {
