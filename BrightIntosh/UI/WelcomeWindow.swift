@@ -12,6 +12,8 @@ struct IntroView: View {
     var onAccept: () -> Void
     
     @Environment(\.isUnrestrictedUser) private var isUnrestrictedUser: Bool
+    @State private var acceptsProLEDRisk = false
+    @State private var showProLEDRiskError = false
     
     var body: some View {
         VStack(alignment: .center, spacing: 0) {
@@ -92,6 +94,25 @@ struct IntroView: View {
                             .translucentCard()
                         }
                         
+                        if ProLEDRiskConsent.required && !ProLEDRiskConsent.accepted {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("PROLED Display Risk").font(.title3).bold()
+                                Text(ProLEDRiskConsent.message)
+                                Toggle("I acknowledge and accept the risks of using increased brightness on my PROLED display.", isOn: $acceptsProLEDRisk)
+                                    .toggleStyle(.checkbox)
+                                    .onChange(of: acceptsProLEDRisk) { _, accepted in
+                                        if accepted { showProLEDRiskError = false }
+                                    }
+                                    .foregroundStyle(showProLEDRiskError && !acceptsProLEDRisk ? Color(red: 0.65, green: 0.05, blue: 0.05) : Color.black)
+                            }
+                            .foregroundStyle(.black)
+                            .translucentCard()
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 10)
+                                    .stroke(showProLEDRiskError && !acceptsProLEDRisk ? Color(red: 0.65, green: 0.05, blue: 0.05) : Color.clear, lineWidth: 2)
+                                    .allowsHitTesting(false)
+                            }
+                        }
                         VStack(alignment: .leading, spacing: 10.0) {
                             Text("Disclaimer")
                                 .bold()
@@ -108,7 +129,16 @@ struct IntroView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             
-            Button(action: onAccept) {
+            Button(action: {
+                if ProLEDRiskConsent.required && !ProLEDRiskConsent.accepted && !acceptsProLEDRisk {
+                    showProLEDRiskError = true
+                    return
+                }
+                if ProLEDRiskConsent.required && acceptsProLEDRisk {
+                    UserDefaults.standard.set(true, forKey: ProLEDRiskConsent.key)
+                }
+                onAccept()
+            }) {
                 Text("Accept")
             }
             .buttonStyle(BrightIntoshButtonStyle())
@@ -189,6 +219,7 @@ struct WelcomeView: View {
                 IntroView(
                     supportedDevice: supportedDevice, 
                     onAccept: {
+                        UserDefaults.standard.set(true, forKey: "agreementAccepted")
 #if STORE
                         if isUnrestrictedUser {
                             closeWindow()

@@ -436,6 +436,11 @@ final class BrightnessManager: BrightnessManaging {
             return
         }
 
+        guard ProLEDRiskConsent.request() else {
+            BrightIntoshSettings.shared.setBrightintoshActive(false, reason: "PROLED risk consent declined")
+            return
+        }
+
         guard presentationInactivityReasons.isEmpty else {
             BrightnessDiagnosticHistory.record(
                 "Activation deferred while presentation is inactive: " +

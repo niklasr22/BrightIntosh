@@ -207,7 +207,12 @@ func isDeviceSupported() -> Bool {
 // Reference bonus gamma for a max EDR value
 func getScreenRefGamma(_ screen: NSScreen) -> (Float, Float) {
     if let displayId = screen.displayId, CGDisplayIsBuiltin(displayId) != 0 {
-        if let device = getModelIdentifier(),
+        let device = getModelIdentifier()
+        if let device, proledDevices.contains(device) {
+            // 2000 nits peak at 600 nits SDR; 1000 nits sustained full-screen
+            return (3.33, 0.55)
+        }
+        if let device,
             sdr600nitsDevices.contains(device)
         {
             return (2.66, 0.50)
@@ -452,4 +457,33 @@ extension Notification.Name {
     static let brightIntoshHDRCooldownDidBegin = Notification.Name("de.brightintosh.hdrCooldownDidBegin")
     /// Posted when that display finishes the sleep and leaves the cooldown wait (before reopening the overlay).
     static let brightIntoshHDRCooldownDidEnd = Notification.Name("de.brightintosh.hdrCooldownDidEnd")
+}
+
+
+@MainActor enum ProLEDRiskConsent {
+    static let key = "proLEDRiskConsentAccepted"
+    static let message = String(localized: "There is currently no long-term data on how increased brightness affects PROLED displays, including whether it may contribute to OLED burn-in or other permanent display changes. The risks are uncertain. By continuing, you acknowledge these uncertainties and choose to use increased brightness at your own risk.")
+
+    static var required: Bool {
+        guard let model = getModelIdentifier() else { return false }
+        return proledDevices.contains(model)
+    }
+
+    static var accepted: Bool {
+        UserDefaults.standard.bool(forKey: key)
+    }
+
+    static func request() -> Bool {
+        guard required && !accepted else { return true }
+        let alert = NSAlert()
+        alert.messageText = String(localized: "PROLED Display Risk")
+        alert.informativeText = message
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: String(localized: "Accept Risk and Continue"))
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        UserDefaults.standard.set(true, forKey: key)
+        return true
+    }
 }
