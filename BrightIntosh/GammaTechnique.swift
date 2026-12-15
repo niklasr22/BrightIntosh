@@ -1691,6 +1691,7 @@ final class GammaTechnique: BrightnessTechnique {
 
         let becameReady = !recoveryState.isHDRReady
         recoveryState.isHDRReady = true
+        overlayWindowControllers[displayId]?.resetEDRRequestStep()
         overlayWindowControllers[displayId]?.setHighFrequencyRendering(false)
         if becameReady {
             BrightnessDiagnosticHistory.record(
@@ -1717,10 +1718,18 @@ final class GammaTechnique: BrightnessTechnique {
         now: Date
     ) -> HDRAvailability {
         if !recoveryState.isRecoveringFromOutage {
+            overlayWindowControllers[displayId]?.resetEDRRequestStep()
             overlayWindowControllers[displayId]?.setHighFrequencyRendering(false)
             recoveryState.resetHDR(ready: true)
             notifyHDRCooldownEnded(displayId: displayId)
             return .ready(newlyEngaged: true)
+        }
+
+        let pendingAvailability: HDRAvailability
+        if case .confirmingLoss(_, retainingGamma: true) = recoveryState.hdrState {
+            pendingAvailability = .retainingCurrentGamma
+        } else {
+            pendingAvailability = .unavailable
         }
 
         guard let readySince = recoveryState.hdrReadySince else {
@@ -1730,14 +1739,15 @@ final class GammaTechnique: BrightnessTechnique {
                 "waiting \(String(format: "%.1f", hdrRecoveryStabilizationDuration))s for stability; " +
                 hdrDiagnosticContext(screen: screen, displayId: displayId)
             )
-            return .unavailable
+            return pendingAvailability
         }
 
         guard now.timeIntervalSince(readySince) >= hdrRecoveryStabilizationDuration else {
-            return .unavailable
+            return pendingAvailability
         }
 
         recordHDRRecovery(screen: screen, displayId: displayId, message: "Stable HDR recovered; resuming brightness")
+        overlayWindowControllers[displayId]?.resetEDRRequestStep()
         overlayWindowControllers[displayId]?.setHighFrequencyRendering(false)
         recoveryState.resetHDR(ready: true)
         notifyHDRCooldownEnded(displayId: displayId)

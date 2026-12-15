@@ -134,7 +134,7 @@ class Overlay: MTKView, MTKViewDelegate {
     }
 
     func resetEDRRequestStep() {
-        guard !multiplyCompositing else { return }
+        guard !multiplyCompositing, edrRequestStep != 0 else { return }
         applyEDRRequestStep(0)
     }
 
