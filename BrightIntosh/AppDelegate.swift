@@ -130,10 +130,13 @@ extension BrightIntoshAppDelegate: NSApplicationDelegate {
     }
     
     func applicationDidFinishLaunching(_ aNotification: Notification) {
-        self.applyActivationPolicy()
         if cliBase() {
             exit(0);
         }
+        if terminateIfAnotherInstanceIsRunning() {
+            return
+        }
+        self.applyActivationPolicy()
         
         supportedDevice = isSetupSupported()
 
@@ -199,6 +202,22 @@ extension BrightIntoshAppDelegate: NSApplicationDelegate {
         } else {
             NSApp.setActivationPolicy(.accessory)
         }
+    }
+
+    private func terminateIfAnotherInstanceIsRunning() -> Bool {
+        guard let bundleIdentifier = Bundle.main.bundleIdentifier else {
+            return false
+        }
+        let currentPID = ProcessInfo.processInfo.processIdentifier
+        let otherInstances = NSRunningApplication
+            .runningApplications(withBundleIdentifier: bundleIdentifier)
+            .filter { $0.processIdentifier != currentPID && !$0.isTerminated }
+        guard let existingInstance = otherInstances.first else {
+            return false
+        }
+        existingInstance.activate()
+        NSApp.terminate(nil)
+        return true
     }
     
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {

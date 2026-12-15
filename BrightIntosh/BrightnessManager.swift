@@ -254,6 +254,10 @@ final class BrightnessManager: BrightnessManaging {
             }
         }
 
+        BrightIntoshSettings.shared.addListener(setting: "preserveColorAccuracy") {
+            self.adjustBrightness()
+        }
+
         BrightIntoshSettings.shared.addListener(setting: "fineGrainedBrightnessControl") {
             self.adjustBrightness()
         }

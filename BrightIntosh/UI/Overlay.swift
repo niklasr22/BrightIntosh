@@ -7,12 +7,31 @@
 
 import Cocoa
 import MetalKit
+import QuartzCore
 
 class Overlay: MTKView, MTKViewDelegate {
+    private struct EDRRequestProfile {
+        let clearValue: Double
+        let maxLuminance: Float
+        let opticalOutputScale: Float
+    }
+
+    private static let activeFramesPerSecond = 5
+    private static let steadyFramesPerSecond = 1
+    private static let edrRequestProfiles: [EDRRequestProfile] = [
+        EDRRequestProfile(clearValue: 1.6, maxLuminance: 1000, opticalOutputScale: 100),
+        EDRRequestProfile(clearValue: 2.0, maxLuminance: 1200, opticalOutputScale: 100),
+        EDRRequestProfile(clearValue: 2.5, maxLuminance: 1400, opticalOutputScale: 100),
+        EDRRequestProfile(clearValue: 3.2, maxLuminance: 1600, opticalOutputScale: 100),
+    ]
+
     private let colorSpace = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)
+    private let multiplyCompositing: Bool
     
     private var commandQueue: MTLCommandQueue?
     private var didRenderFirstFrame = false
+    private var highFrequencyRendering = true
+    private(set) var edrRequestStep = 0
     private(set) var submittedFrameCount: UInt64 = 0
     private(set) var completedFrameCount: UInt64 = 0
     private(set) var failedFrameCount: UInt64 = 0
@@ -21,6 +40,10 @@ class Overlay: MTKView, MTKViewDelegate {
     private(set) var lastFrameCompletionDate: Date?
     var onFirstFrameRendered: (() -> Void)?
 
+    var expectedFrameCompletionInterval: TimeInterval {
+        highFrequencyRendering ? 1.2 : 2.5
+    }
+
     var renderingDiagnostics: String {
         let lastCompletion: String
         if let lastFrameCompletionDate {
@@ -28,12 +51,17 @@ class Overlay: MTKView, MTKViewDelegate {
         } else {
             lastCompletion = "never"
         }
+        let metadataStepDescription = multiplyCompositing
+            ? "multiply"
+            : "\(edrRequestStep + 1)/\(Self.edrRequestProfiles.count)"
         return "frames submitted/completed/failed \(submittedFrameCount)/\(completedFrameCount)/\(failedFrameCount), " +
-            "drawable failures \(drawableFailureCount), last successful completion \(lastCompletion), " +
+            "drawable failures \(drawableFailureCount), fps \(preferredFramesPerSecond), " +
+            "edr step \(metadataStepDescription), last successful completion \(lastCompletion), " +
             "last rendering error \(lastRenderingError ?? "none")"
     }
     
     init(frame: CGRect, multiplyCompositing: Bool = false, clearColorValue: Double = 1.6) {
+        self.multiplyCompositing = multiplyCompositing
         super.init(frame: frame, device: MTLCreateSystemDefaultDevice())
         
         guard let device else {
@@ -52,8 +80,7 @@ class Overlay: MTKView, MTKViewDelegate {
         delegate = self
         colorPixelFormat = .rgba16Float
         colorspace = colorSpace
-        setClearColorValue(clearColorValue)
-        preferredFramesPerSecond = 5
+        preferredFramesPerSecond = Self.activeFramesPerSecond
         
         if let layer = self.layer as? CAMetalLayer {
             layer.wantsExtendedDynamicRangeContent = true
@@ -63,6 +90,12 @@ class Overlay: MTKView, MTKViewDelegate {
             if multiplyCompositing {
                 layer.compositingFilter = "multiply"
             }
+        }
+
+        if multiplyCompositing {
+            setClearColorValue(clearColorValue)
+        } else {
+            applyEDRRequestStep(0)
         }
     }
     
@@ -76,6 +109,50 @@ class Overlay: MTKView, MTKViewDelegate {
     
     func setClearColorValue(_ value: Double) {
         clearColor = MTLClearColorMake(value, value, value, 1.0)
+        draw()
+    }
+
+    func setHighFrequencyRendering(_ enabled: Bool) {
+        guard highFrequencyRendering != enabled else { return }
+        highFrequencyRendering = enabled
+        preferredFramesPerSecond = enabled
+            ? Self.activeFramesPerSecond
+            : Self.steadyFramesPerSecond
+        if enabled {
+            draw()
+        }
+    }
+
+    @discardableResult
+    func advanceEDRRequestStep() -> Int {
+        guard !multiplyCompositing else { return edrRequestStep }
+        let nextStep = (edrRequestStep + 1) % Self.edrRequestProfiles.count
+        applyEDRRequestStep(nextStep)
+        return nextStep
+    }
+
+    func resetEDRRequestStep() {
+        guard !multiplyCompositing else { return }
+        applyEDRRequestStep(0)
+    }
+
+    private func applyEDRRequestStep(_ step: Int) {
+        let clampedStep = min(max(step, 0), Self.edrRequestProfiles.count - 1)
+        edrRequestStep = clampedStep
+        let profile = Self.edrRequestProfiles[clampedStep]
+        if let layer = self.layer as? CAMetalLayer {
+            layer.edrMetadata = CAEDRMetadata.hdr10(
+                minLuminance: 0.005,
+                maxLuminance: profile.maxLuminance,
+                opticalOutputScale: profile.opticalOutputScale
+            )
+        }
+        clearColor = MTLClearColorMake(
+            profile.clearValue,
+            profile.clearValue,
+            profile.clearValue,
+            1.0
+        )
         draw()
     }
     

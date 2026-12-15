@@ -31,6 +31,7 @@ final class MultiplyingOverlayTechnique: BrightnessTechnique {
     private var hdrPollTasks: [CGDirectDisplayID: Task<Void, Never>] = [:]
     private var hdrReadyDisplayIds: Set<CGDirectDisplayID> = []
     private var hdrCooldownEndDates: [CGDirectDisplayID: Date] = [:]
+    private var silentHDRCooldownDisplayIds: Set<CGDirectDisplayID> = []
     /// Consecutive HDR engage timeouts per display; reset when HDR becomes ready.
     private var hdrConsecutiveTimeoutCount: [CGDirectDisplayID: Int] = [:]
     private var isolatedHDRDisplayIds: Set<CGDirectDisplayID> = []
@@ -45,6 +46,7 @@ final class MultiplyingOverlayTechnique: BrightnessTechnique {
     private let fastPollDuration: TimeInterval = 30
     private let maxEdrEpsilon: CGFloat = 0.0001
     private let pendingHDRBrightnessFactor: Float = 1.12
+    private let limitedPresetPotentialEdrThreshold: CGFloat = 8
     private var fastPollUntil: Date?
 
     private var shouldApplyPendingHDRBrightness: Bool {
@@ -102,6 +104,7 @@ final class MultiplyingOverlayTechnique: BrightnessTechnique {
         hdrPollTasks.removeValue(forKey: displayId)
         hdrReadyDisplayIds.remove(displayId)
         hdrCooldownEndDates.removeValue(forKey: displayId)
+        silentHDRCooldownDisplayIds.remove(displayId)
         hdrConsecutiveTimeoutCount.removeValue(forKey: displayId)
         isolatedHDRDisplayIds.remove(displayId)
     }
@@ -121,7 +124,7 @@ final class MultiplyingOverlayTechnique: BrightnessTechnique {
         } else {
             closeBoostWindow(displayId)
         }
-        if notify {
+        if notify, !silentHDRCooldownDisplayIds.contains(displayId) {
             NotificationCenter.default.post(
                 name: .brightIntoshHDRCooldownDidBegin,
                 object: nil,
@@ -204,9 +207,26 @@ final class MultiplyingOverlayTechnique: BrightnessTechnique {
         displayId: CGDirectDisplayID
     ) async -> Bool {
         overlayWindowControllers[displayId]?.setOverlayClearColorValue(1.0)
-        scheduleBrightnessFailurePrompt(reason: "Display \(displayId) remains HDR-unavailable in the alternate backend.") { [weak self] in
-            self?.isEnabled == true && self?.isolatedHDRDisplayIds.contains(displayId) == true &&
-                self?.screenForDisplay(displayId) != nil && CGDisplayIsAsleep(displayId) == 0
+        if let screen = screenForDisplay(displayId) {
+            let potentialEdr = screen.maximumPotentialExtendedDynamicRangeColorComponentValue
+            let isStillIsolated: @MainActor () -> Bool = { [weak self] in
+                self?.isEnabled == true && self?.isolatedHDRDisplayIds.contains(displayId) == true &&
+                    self?.screenForDisplay(displayId) != nil && CGDisplayIsAsleep(displayId) == 0
+            }
+            if potentialEdr < limitedPresetPotentialEdrThreshold {
+                let reason = "Display \(displayId) remains HDR-unavailable in the alternate backend. " +
+                    "Potential EDR \(String(format: "%.2f", potentialEdr)) suggests a display preset that limits HDR headroom."
+                scheduleLimitedDisplayPresetPrompt(reason: reason, while: isStillIsolated)
+            } else if !isOverlayVisibleAndRendering(displayId: displayId) {
+                scheduleBrightnessFailurePrompt(
+                    reason: "Display \(displayId) remains HDR-unavailable in the alternate backend.",
+                    while: isStillIsolated
+                )
+            } else {
+                BrightnessDiagnosticHistory.record(
+                    "Alternate backend overlay for display \(displayId) is visible and rendering while macOS holds EDR headroom at 1.0; silently awaiting system headroom"
+                )
+            }
         }
 
         while !Task.isCancelled, isEnabled {
@@ -287,7 +307,11 @@ final class MultiplyingOverlayTechnique: BrightnessTechnique {
     private func beginHDRRetryCooldown(_ displayId: CGDirectDisplayID) -> Int {
         let nextCount = (hdrConsecutiveTimeoutCount[displayId] ?? 0) + 1
         hdrConsecutiveTimeoutCount[displayId] = nextCount
-        let maxEdr = screenForDisplay(displayId)?.maximumExtendedDynamicRangeColorComponentValue
+        let screen = screenForDisplay(displayId)
+        let maxEdr = screen?.maximumExtendedDynamicRangeColorComponentValue
+        let systemCapped = screen.map {
+            $0.maximumPotentialExtendedDynamicRangeColorComponentValue >= limitedPresetPotentialEdrThreshold
+        } == true && isOverlayVisibleAndRendering(displayId: displayId)
         BrightnessDiagnosticHistory.record(
             "Alternate backend HDR timeout \(nextCount) for display \(displayId); max EDR \(maxEdr.map { String(format: "%.4f", $0) } ?? "unavailable")"
         )
@@ -299,16 +323,33 @@ final class MultiplyingOverlayTechnique: BrightnessTechnique {
         }
 
         hdrCooldownEndDates[displayId] = Date().addingTimeInterval(TimeInterval(cooldownSeconds))
-        NotificationCenter.default.post(
-            name: .brightIntoshHDRCooldownDidBegin,
-            object: nil,
-            userInfo: [
-                "cooldownSeconds": cooldownSeconds,
-                "displayID": NSNumber(value: displayId),
-            ]
-        )
+        if systemCapped {
+            silentHDRCooldownDisplayIds.insert(displayId)
+        } else {
+            silentHDRCooldownDisplayIds.remove(displayId)
+            NotificationCenter.default.post(
+                name: .brightIntoshHDRCooldownDidBegin,
+                object: nil,
+                userInfo: [
+                    "cooldownSeconds": cooldownSeconds,
+                    "displayID": NSNumber(value: displayId),
+                ]
+            )
+        }
 
         return cooldownSeconds
+    }
+
+    private func isOverlayVisibleAndRendering(displayId: CGDirectDisplayID) -> Bool {
+        guard let window = overlayWindowControllers[displayId]?.window as? OverlayWindow,
+              window.isVisible,
+              window.occlusionState.contains(.visible),
+              let overlay = window.overlay,
+              let lastCompletion = overlay.lastFrameCompletionDate,
+              overlay.lastRenderingError == nil else {
+            return false
+        }
+        return Date().timeIntervalSince(lastCompletion) <= overlay.expectedFrameCompletionInterval
     }
 
     private func isolatePersistentHDRFailure(displayId: CGDirectDisplayID, timeoutCount: Int) {
@@ -339,7 +380,8 @@ final class MultiplyingOverlayTechnique: BrightnessTechnique {
     
     private func endHDRRetryCooldown(_ displayId: CGDirectDisplayID, notify: Bool) {
         hdrCooldownEndDates.removeValue(forKey: displayId)
-        if notify {
+        let wasSilent = silentHDRCooldownDisplayIds.remove(displayId) != nil
+        if notify, !wasSilent {
             NotificationCenter.default.post(
                 name: .brightIntoshHDRCooldownDidEnd,
                 object: nil,

@@ -309,12 +309,14 @@ private func appendSettingsDiagnostics(to report: inout String) {
         report += " - Clamshell closed: unknown\n"
     }
     report += " - Low Power Mode: \(ProcessInfo.processInfo.isLowPowerModeEnabled)\n"
+    report += " - Running instances with bundle ID: \(sameBundleRunningInstanceCount())\n"
     
     report += "Settings:\n"
     report += " - Increased brightness active: \(settings.brightintoshActive)\n"
     report += " - Fine grained brightness control: \(settings.fineGrainedBrightnessControl)\n"
     report += " - Brightness slider value: \(String(format: "%.2f", settings.brightness))\n"
     report += " - Wait for HDR before increasing brightness: \(settings.waitForHDRBeforeIncreasingBrightness)\n"
+    report += " - Preserve color accuracy (disable SDR midtone lift): \(settings.preserveColorAccuracy)\n"
     report += " - Brightness backend: \(settings.useAlternateBrightnessBackend ? "alternate" : "gamma")\n"
     report += " - Built-in XDR displays only: \(settings.brightIntoshOnlyOnBuiltIn)\n"
     report += " - Disable when lid closed: \(settings.disableWhenLidClosed)\n"
@@ -323,6 +325,18 @@ private func appendSettingsDiagnostics(to report: inout String) {
     if let lastBrightnessFailureReason = SupportReportContext.lastBrightnessFailureReason {
         report += " - Last brightness failure reason: \(lastBrightnessFailureReason)\n"
     }
+}
+
+@MainActor
+private func sameBundleRunningInstanceCount() -> Int {
+    guard let bundleIdentifier = Bundle.main.bundleIdentifier else {
+        return 1
+    }
+    let count = NSRunningApplication
+        .runningApplications(withBundleIdentifier: bundleIdentifier)
+        .filter { !$0.isTerminated }
+        .count
+    return max(1, count)
 }
 
 @MainActor
@@ -337,12 +351,17 @@ private func appendDisplayDiagnostics(to report: inout String) {
     for screen in NSScreen.screens {
         let displayId = screen.displayId.map(String.init) ?? "N/A"
         let maxEdr = screen.maximumExtendedDynamicRangeColorComponentValue
+        let potentialEdr = screen.maximumPotentialExtendedDynamicRangeColorComponentValue
+        let referenceEdr = screen.maximumReferenceExtendedDynamicRangeColorComponentValue
         let hdrReady = Double(maxEdr) > hdrReadyReportThreshold
         let builtIn = isBuiltInScreen(screen: screen)
         let externalXdr = isExternalXDRDisplay(screen: screen)
         let brightIntoshTarget = xdrTargets.contains { $0.displayId == screen.displayId }
+        let insets = screen.safeAreaInsets
+        let hasTopAuxiliaryAreas = screen.auxiliaryTopLeftArea != nil || screen.auxiliaryTopRightArea != nil
         report += " - \(screen.localizedName) (id \(displayId)): \(Int(screen.frame.width))x\(Int(screen.frame.height))px\n"
-        report += "   · max EDR: \(String(format: "%.4f", maxEdr)) (HDR ready if > \(hdrReadyReportThreshold): \(hdrReady))\n"
+        report += "   · current/potential/reference EDR: \(String(format: "%.4f/%.4f/%.4f", maxEdr, potentialEdr, referenceEdr)) (HDR ready if > \(hdrReadyReportThreshold): \(hdrReady))\n"
+        report += "   · safeAreaInsets top/left/bottom/right: \(Int(insets.top))/\(Int(insets.left))/\(Int(insets.bottom))/\(Int(insets.right)), top auxiliary areas: \(hasTopAuxiliaryAreas)\n"
         report += "   · built-in: \(builtIn), external XDR name match: \(externalXdr), BrightIntosh target: \(brightIntoshTarget)\n"
     }
 }
