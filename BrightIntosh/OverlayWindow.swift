@@ -70,8 +70,9 @@ class OverlayWindow: NSWindow {
         overlay?.advanceEDRRequestStep() ?? 0
     }
 
-    func resetEDRRequestStep() {
-        overlay?.resetEDRRequestStep()
+    @discardableResult
+    func resetEDRRequestStep() -> Bool {
+        overlay?.resetEDRRequestStep() ?? false
     }
 
     func setHighFrequencyRendering(_ enabled: Bool) {
@@ -180,8 +181,9 @@ final class OverlayWindowController: NSWindowController, NSWindowDelegate {
         return window.advanceEDRRequestStep()
     }
 
-    func resetEDRRequestStep() {
-        (self.window as? OverlayWindow)?.resetEDRRequestStep()
+    @discardableResult
+    func resetEDRRequestStep() -> Bool {
+        (self.window as? OverlayWindow)?.resetEDRRequestStep() ?? false
     }
 
     func setHighFrequencyRendering(_ enabled: Bool) {

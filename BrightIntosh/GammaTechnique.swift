@@ -287,6 +287,8 @@ final class GammaTechnique: BrightnessTechnique {
         var hasResetTriggerDuringOutage = false
         var preferredAnchorIndex = 0
         var unavailableRetryCount = 0
+        var lastRecoveryStepResetDate: Date?
+        var preserveEscalatedEDRStep = false
 
         func resetHDR(to state: HDRRecoveryState? = nil, ready: Bool = false) {
             hdrState = state
@@ -373,6 +375,9 @@ final class GammaTechnique: BrightnessTechnique {
     private let hdrLossConfirmationDuration: TimeInterval = 1.5
     private let hdrTransientLossGraceDuration: TimeInterval = 5
     private let hdrRecoveryStabilizationDuration: TimeInterval = 2
+    /// Window after resetting an escalated HDR request back to step 0 during which an HDR loss
+    /// disables further post-recovery resets for the current display session.
+    private let recoveryStepResetRelapseWindow: TimeInterval = 15
     private let hdrEngagementTimeout: TimeInterval = 10
     private let hdrRequestStepInterval: TimeInterval = 2.5
     /// Brief grace window on initial HDR engagement so normal launches do not flash a midtone
@@ -478,6 +483,8 @@ final class GammaTechnique: BrightnessTechnique {
 
         let recoveryState = displayRecoveryState(for: displayId)
         if CGDisplayIsAsleep(displayId) != 0 {
+            recoveryState.preserveEscalatedEDRStep = false
+            recoveryState.lastRecoveryStepResetDate = nil
             recoveryState.resetHDR(to: .waitingForDisplayWake)
             notifyHDRCooldownEnded(displayId: displayId)
             BrightnessDiagnosticHistory.record(
@@ -1460,6 +1467,8 @@ final class GammaTechnique: BrightnessTechnique {
             if case .waitingForDisplayWake = recoveryState.hdrState {
                 return .unavailable
             }
+            recoveryState.preserveEscalatedEDRStep = false
+            recoveryState.lastRecoveryStepResetDate = nil
             recoveryState.resetHDR(to: .waitingForDisplayWake)
             notifyHDRCooldownEnded(displayId: displayId)
             BrightnessDiagnosticHistory.record(
@@ -1652,6 +1661,15 @@ final class GammaTechnique: BrightnessTechnique {
         }
 
         guard hdrIsReady(screen) else {
+            if let resetDate = recoveryState.lastRecoveryStepResetDate {
+                recoveryState.lastRecoveryStepResetDate = nil
+                if now.timeIntervalSince(resetDate) <= recoveryStepResetRelapseWindow {
+                    recoveryState.preserveEscalatedEDRStep = true
+                    BrightnessDiagnosticHistory.record(
+                        "HDR dropped shortly after resetting request step on display \(displayId); keeping escalated step on next recovery"
+                    )
+                }
+            }
             _ = overlayWindowControllers[displayId]?.recoverFromOcclusionIfNeeded(reason: "HDR readiness drop")
             let currentApplied = fadeStates[displayId]?.appliedParameters ?? .neutral
             let retainingGamma = recoveryState.isHDRReady &&
@@ -1691,7 +1709,11 @@ final class GammaTechnique: BrightnessTechnique {
 
         let becameReady = !recoveryState.isHDRReady
         recoveryState.isHDRReady = true
-        overlayWindowControllers[displayId]?.resetEDRRequestStep()
+        resetEDRRequestStepAfterReady(
+            displayId: displayId,
+            recoveryState: recoveryState,
+            now: now
+        )
         overlayWindowControllers[displayId]?.setHighFrequencyRendering(false)
         if becameReady {
             BrightnessDiagnosticHistory.record(
@@ -1699,6 +1721,17 @@ final class GammaTechnique: BrightnessTechnique {
             )
         }
         return .ready(newlyEngaged: becameReady)
+    }
+
+    private func resetEDRRequestStepAfterReady(
+        displayId: CGDirectDisplayID,
+        recoveryState: DisplayRecoveryState,
+        now: Date
+    ) {
+        guard !recoveryState.preserveEscalatedEDRStep else { return }
+        if overlayWindowControllers[displayId]?.resetEDRRequestStep() == true {
+            recoveryState.lastRecoveryStepResetDate = now
+        }
     }
 
     private func hdrTriggerIsVisibleAndRendering(displayId: CGDirectDisplayID, now: Date) -> Bool {
@@ -1718,7 +1751,11 @@ final class GammaTechnique: BrightnessTechnique {
         now: Date
     ) -> HDRAvailability {
         if !recoveryState.isRecoveringFromOutage {
-            overlayWindowControllers[displayId]?.resetEDRRequestStep()
+            resetEDRRequestStepAfterReady(
+                displayId: displayId,
+                recoveryState: recoveryState,
+                now: now
+            )
             overlayWindowControllers[displayId]?.setHighFrequencyRendering(false)
             recoveryState.resetHDR(ready: true)
             notifyHDRCooldownEnded(displayId: displayId)
@@ -1747,7 +1784,11 @@ final class GammaTechnique: BrightnessTechnique {
         }
 
         recordHDRRecovery(screen: screen, displayId: displayId, message: "Stable HDR recovered; resuming brightness")
-        overlayWindowControllers[displayId]?.resetEDRRequestStep()
+        resetEDRRequestStepAfterReady(
+            displayId: displayId,
+            recoveryState: recoveryState,
+            now: now
+        )
         overlayWindowControllers[displayId]?.setHighFrequencyRendering(false)
         recoveryState.resetHDR(ready: true)
         notifyHDRCooldownEnded(displayId: displayId)
