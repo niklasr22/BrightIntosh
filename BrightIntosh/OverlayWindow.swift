@@ -30,11 +30,9 @@ class OverlayWindow: NSWindow {
             level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()))
         } else {
             super.init(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
-            // Place the 1x1 HDR trigger at the top public window level so high-level
-            // system or application windows cannot obscure it.
-            let maximumWindowLevel = Int(CGWindowLevelForKey(.maximumWindow))
-            let aboveShieldingLevel = Int(CGShieldingWindowLevel()) + 2
-            level = NSWindow.Level(rawValue: max(maximumWindowLevel, aboveShieldingLevel))
+            // Capturing some applications can reorder their windows at the shielding level.
+            // Keep the HDR trigger just above shielding so it remains unobscured.
+            level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()) + 1)
             canHide = false
             isMovable = false
             isMovableByWindowBackground = false
@@ -102,7 +100,10 @@ final class OverlayWindowController: NSWindowController, NSWindowDelegate {
     private var currentAnchorIndex: Int
     private var isRepositioning = false
     private var lastOcclusionRecoveryDate: Date?
-    private let minimumOcclusionRecoveryInterval: TimeInterval = 0.25
+    private var consecutiveOcclusionRelocations = 0
+    private var didLogAllAnchorsOccluded = false
+    private let minimumOcclusionRecoveryInterval: TimeInterval = 1.5
+    private let allAnchorsOccludedRetryInterval: TimeInterval = 30
     
     init(
         screen: NSScreen,
@@ -233,31 +234,53 @@ final class OverlayWindowController: NSWindowController, NSWindowDelegate {
     func recoverFromOcclusionIfNeeded(reason: String) -> Bool {
         guard !fullsize,
               let window = self.window as? OverlayWindow,
-              window.isVisible,
-              !window.occlusionState.contains(.visible) else {
+              window.isVisible else {
+            return false
+        }
+        if window.occlusionState.contains(.visible) {
+            consecutiveOcclusionRelocations = 0
+            didLogAllAnchorsOccluded = false
             return false
         }
         if let displayId = screen.displayId, CGDisplayIsAsleep(displayId) != 0 {
             return false
         }
 
+        let anchors = triggerAnchors(for: screen)
         let now = Date()
+        let requiredInterval = consecutiveOcclusionRelocations >= anchors.count
+            ? allAnchorsOccludedRetryInterval
+            : minimumOcclusionRecoveryInterval
         if let lastOcclusionRecoveryDate,
-           now.timeIntervalSince(lastOcclusionRecoveryDate) < minimumOcclusionRecoveryInterval {
+           now.timeIntervalSince(lastOcclusionRecoveryDate) < requiredInterval {
             return false
         }
         lastOcclusionRecoveryDate = now
 
-        let anchors = triggerAnchors(for: screen)
         currentAnchorIndex = (currentAnchorIndex + 1) % max(1, anchors.count)
+        consecutiveOcclusionRelocations += 1
         reposition(screen: screen)
         window.orderFrontRegardless()
         window.overlay?.draw()
 
-        BrightnessDiagnosticHistory.record(
-            "Relocated occluded HDR trigger for display \(screen.displayId.map(String.init) ?? "none") " +
-            "(\(reason)) to anchor \(currentAnchorIndex + 1)/\(anchors.count) at \(window.frame.origin)"
-        )
+        if consecutiveOcclusionRelocations <= anchors.count {
+            let backoffNote = consecutiveOcclusionRelocations == anchors.count
+                ? "; all anchors occluded, backing off to \(Int(allAnchorsOccludedRetryInterval))s retries"
+                : ""
+            BrightnessDiagnosticHistory.record(
+                "Relocated occluded HDR trigger for display \(screen.displayId.map(String.init) ?? "none") " +
+                "(\(reason)) to anchor \(currentAnchorIndex + 1)/\(anchors.count) at \(window.frame.origin)\(backoffNote)"
+            )
+            if consecutiveOcclusionRelocations == anchors.count {
+                didLogAllAnchorsOccluded = true
+            }
+        } else if !didLogAllAnchorsOccluded {
+            didLogAllAnchorsOccluded = true
+            BrightnessDiagnosticHistory.record(
+                "All HDR trigger anchors remain occluded for display \(screen.displayId.map(String.init) ?? "none"); " +
+                "retrying every \(Int(allAnchorsOccludedRetryInterval))s"
+            )
+        }
         return true
     }
 
@@ -283,6 +306,10 @@ final class OverlayWindowController: NSWindowController, NSWindowDelegate {
     func windowDidChangeOcclusionState(_ notification: Notification) {
         guard !fullsize, let window else { return }
         let visible = window.occlusionState.contains(.visible)
+        if visible {
+            consecutiveOcclusionRelocations = 0
+            didLogAllAnchorsOccluded = false
+        }
         guard visible != lastRecordedOcclusionVisible else { return }
         let isInitialState = lastRecordedOcclusionVisible == nil
         lastRecordedOcclusionVisible = visible

@@ -12,15 +12,17 @@ import QuartzCore
 class Overlay: MTKView, MTKViewDelegate {
     private struct EDRRequestProfile {
         let clearValue: Double
-        let maxLuminance: Float
+        let maxLuminance: Float?
         let opticalOutputScale: Float
     }
 
     private static let activeFramesPerSecond = 5
     private static let steadyFramesPerSecond = 1
+    /// Step 0 keeps `edrMetadata = nil` so normal launches use the proven linear extended-range
+    /// path; subsequent recovery steps escalate luminance and attach HDR10 metadata.
     private static let edrRequestProfiles: [EDRRequestProfile] = [
-        EDRRequestProfile(clearValue: 1.6, maxLuminance: 1000, opticalOutputScale: 100),
-        EDRRequestProfile(clearValue: 2.0, maxLuminance: 1200, opticalOutputScale: 100),
+        EDRRequestProfile(clearValue: 1.6, maxLuminance: nil, opticalOutputScale: 100),
+        EDRRequestProfile(clearValue: 2.0, maxLuminance: 1000, opticalOutputScale: 100),
         EDRRequestProfile(clearValue: 2.5, maxLuminance: 1400, opticalOutputScale: 100),
         EDRRequestProfile(clearValue: 3.2, maxLuminance: 1600, opticalOutputScale: 100),
     ]
@@ -141,11 +143,15 @@ class Overlay: MTKView, MTKViewDelegate {
         edrRequestStep = clampedStep
         let profile = Self.edrRequestProfiles[clampedStep]
         if let layer = self.layer as? CAMetalLayer {
-            layer.edrMetadata = CAEDRMetadata.hdr10(
-                minLuminance: 0.005,
-                maxLuminance: profile.maxLuminance,
-                opticalOutputScale: profile.opticalOutputScale
-            )
+            if let maxLuminance = profile.maxLuminance {
+                layer.edrMetadata = CAEDRMetadata.hdr10(
+                    minLuminance: 0.005,
+                    maxLuminance: maxLuminance,
+                    opticalOutputScale: profile.opticalOutputScale
+                )
+            } else {
+                layer.edrMetadata = nil
+            }
         }
         clearColor = MTLClearColorMake(
             profile.clearValue,

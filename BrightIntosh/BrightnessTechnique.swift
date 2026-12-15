@@ -46,7 +46,6 @@ final class MultiplyingOverlayTechnique: BrightnessTechnique {
     private let fastPollDuration: TimeInterval = 30
     private let maxEdrEpsilon: CGFloat = 0.0001
     private let pendingHDRBrightnessFactor: Float = 1.12
-    private let limitedPresetPotentialEdrThreshold: CGFloat = 8
     private var fastPollUntil: Date?
 
     private var shouldApplyPendingHDRBrightness: Bool {

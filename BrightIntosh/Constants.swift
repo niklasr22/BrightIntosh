@@ -40,6 +40,10 @@ let proledDevices = ["Mac17,11", "Mac17,13", "Mac17,10", "Mac17,12", "Mac16,8"]
 let proledDevices = ["Mac17,11", "Mac17,13", "Mac17,10", "Mac17,12"]
 #endif
 
+/// XDR presets report a potential EDR of 16; presets that limit HDR headroom report much lower
+/// values (such as ~5) and will not engage extended headroom for a trigger layer.
+let limitedPresetPotentialEdrThreshold: CGFloat = 8
+
 struct Acknowledgment: Identifiable {
     let id = UUID()
     let title: String

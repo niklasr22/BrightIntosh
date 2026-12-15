@@ -263,7 +263,7 @@ final class GammaTechnique: BrightnessTechnique {
     private enum HDRRecoveryState {
         case waitingForDisplayWake
         case confirmingLoss(until: Date, retainingGamma: Bool)
-        case waitingForHDR(until: Date, nextStepAt: Date)
+        case waitingForHDR(startedAt: Date, until: Date, nextStepAt: Date)
         case resettingTrigger(reopenAt: Date, silent: Bool)
         case awaitingSystemHeadroom(nextProbeAt: Date)
         case monitoringUnavailable(nextRetryAt: Date)
@@ -271,6 +271,7 @@ final class GammaTechnique: BrightnessTechnique {
 
     private enum HDRAvailability {
         case unavailable
+        case retainingCurrentGamma
         case ready(newlyEngaged: Bool)
     }
 
@@ -285,6 +286,7 @@ final class GammaTechnique: BrightnessTechnique {
         var hdrReadySince: Date?
         var hasResetTriggerDuringOutage = false
         var preferredAnchorIndex = 0
+        var unavailableRetryCount = 0
 
         func resetHDR(to state: HDRRecoveryState? = nil, ready: Bool = false) {
             hdrState = state
@@ -293,6 +295,7 @@ final class GammaTechnique: BrightnessTechnique {
             hdrReadySince = nil
             lastHDREngagementObservationDate = nil
             hasResetTriggerDuringOutage = false
+            unavailableRetryCount = 0
             if ready {
                 preferredAnchorIndex = 0
             }
@@ -341,7 +344,11 @@ final class GammaTechnique: BrightnessTechnique {
     private var integrityPollTask: Task<Void, Never>?
     private var gammaConflictChecksAllowedAfter = Date.distantPast
     private var nextGammaIntegrityCheck = Date.distantPast
+    private var recordedActiveMidtoneCurve = false
     nonisolated private static let colorStateLock = NSLock()
+    /// Marker persisted while an SDR midtone curve is live so startup baseline capture only
+    /// restores ColorSync if the previous run terminated without restoring the curve.
+    private static let activeMidtoneCurveDefaultsKey = "brightIntoshActiveMidtoneCurve"
     /// Fraction of a display's reference extra brightness retained at `maximumEdr` (low native SDR brightness)
     /// so enabling extra brightness always produces a visible lift.
     private static let minimumHighEdrBoostFraction: Float = 0.28
@@ -368,15 +375,15 @@ final class GammaTechnique: BrightnessTechnique {
     private let hdrRecoveryStabilizationDuration: TimeInterval = 2
     private let hdrEngagementTimeout: TimeInterval = 10
     private let hdrRequestStepInterval: TimeInterval = 2.5
-    /// Pause duration while the trigger window is closed before reopening, exceeding the system's
-    /// downward EDR hysteresis so reopening submits a fresh headroom transition.
-    private let hdrTriggerResetPauseDuration: TimeInterval = 16
+    /// Brief grace window on initial HDR engagement so normal launches do not flash a midtone
+    /// curve while macOS processes the first trigger frame.
+    private let initialSdrFallbackDelay: TimeInterval = 1.5
+    /// Brief pause before reopening a broken or occluded trigger on a new anchor.
+    private let hdrTriggerResetPauseDuration: TimeInterval = 3
     private let systemHeadroomProbeInterval: TimeInterval = 30
     private let unavailableTriggerRetryInterval: TimeInterval = 30
+    private let maximumUnavailableTriggerRetryInterval: TimeInterval = 300
     private let maxConsecutiveGammaRecoveryAttempts = 3
-    /// XDR presets report a potential EDR of 16; presets such as "Apple Display (P3-600 nits)"
-    /// cap it around 5, and macOS then does not engage HDR for the trigger.
-    private let limitedPresetPotentialEdrThreshold: CGFloat = 8
     private let gammaConflictConfirmationDuration: TimeInterval = 6
 
     nonisolated static func restoreSystemColorState() {
@@ -395,6 +402,25 @@ final class GammaTechnique: BrightnessTechnique {
             gammaConflictDisplayIds.removeAll()
             // Retry capture and re-arm reporting for failures that persist after a restart.
             gammaCaptureFailures.removeAll()
+            if gammaTables.isEmpty,
+               UserDefaults.standard.bool(forKey: Self.activeMidtoneCurveDefaultsKey) {
+                UserDefaults.standard.set(false, forKey: Self.activeMidtoneCurveDefaultsKey)
+                recordedActiveMidtoneCurve = false
+                let hasUnrestoredMidtoneCurve = screens.contains { screen in
+                    guard let displayId = screen.displayId,
+                          let table = GammaTable.createFromCurrentGammaTable(displayId: displayId),
+                          !table.isFadedOut else {
+                        return false
+                    }
+                    return table.hasElevatedMidtones
+                }
+                if hasUnrestoredMidtoneCurve {
+                    BrightnessDiagnosticHistory.record(
+                        "Observed unrestored midtone curve from a previous session; restoring ColorSync transfer state before capturing baselines"
+                    )
+                    Self.restoreSystemColorState()
+                }
+            }
         }
         isEnabled = true
         gammaConflictChecksAllowedAfter = Date().addingTimeInterval(gammaConflictGraceDuration)
@@ -427,20 +453,12 @@ final class GammaTechnique: BrightnessTechnique {
                 }
                 return
             }
-            if gammaTable.isBoosted || gammaTable.hasElevatedMidtones {
+            if gammaTable.isBoosted {
                 BrightnessDiagnosticHistory.record(
-                    "Observed modified gamma table before baseline capture for display \(displayId) " +
-                    "(\(gammaTable)); restoring ColorSync transfer state"
+                    "Observed boosted gamma table before baseline capture for display \(displayId) " +
+                    "(\(gammaTable)); normalizing captured baseline to unit peak"
                 )
-                Self.restoreSystemColorState()
-                if let restoredTable = GammaTable.createFromCurrentGammaTable(displayId: displayId),
-                   !restoredTable.isFadedOut {
-                    gammaTable = restoredTable.isBoosted
-                        ? restoredTable.normalizedToUnitPeak()
-                        : restoredTable
-                } else if gammaTable.isBoosted {
-                    gammaTable = gammaTable.normalizedToUnitPeak()
-                }
+                gammaTable = gammaTable.normalizedToUnitPeak()
             }
             if deferredGammaCaptureDisplayIds.remove(displayId) != nil {
                 BrightnessDiagnosticHistory.record(
@@ -508,6 +526,7 @@ final class GammaTechnique: BrightnessTechnique {
         let recoveryState = displayRecoveryState(for: displayId)
         recoveryState.lastHDREngagementObservationDate = nil
         recoveryState.hdrState = .waitingForHDR(
+            startedAt: now,
             until: now.addingTimeInterval(hdrEngagementTimeout),
             nextStepAt: now.addingTimeInterval(hdrRequestStepInterval)
         )
@@ -674,30 +693,10 @@ final class GammaTechnique: BrightnessTechnique {
         guard maximumEdr > referenceEdr, clampedUserBrightness > 0.0001 else {
             return .neutral
         }
-        guard edr > 1.0 else {
-            return sdrFallbackParameters(
-                userBrightness: clampedUserBrightness,
-                preserveColorAccuracy: preserveColorAccuracy,
-                maxExponentReduction: maxExponentReduction
-            )
-        }
 
         let fullExtraBrightness: Float
-        let gammaExponent: Float
-        if edr < referenceEdr {
-            let lowHeadroomSpan = max(0.01, referenceEdr - 1.0)
-            let lowHeadroomProgress = min(max((edr - 1.0) / lowHeadroomSpan, 0.0), 1.0)
-            fullExtraBrightness = maxScreenBrightness * lowHeadroomProgress
-            if preserveColorAccuracy {
-                gammaExponent = 1.0
-            } else {
-                // Smoothly blend the highlight-preserving midtone curve out as real linear EDR
-                // headroom ramps in, keeping brightness continuous across the HDR threshold.
-                let exponentReduction = maxExponentReduction *
-                    clampedUserBrightness *
-                    (1.0 - lowHeadroomProgress)
-                gammaExponent = 1.0 - exponentReduction
-            }
+        if edr <= referenceEdr {
+            fullExtraBrightness = maxScreenBrightness
         } else {
             let highHeadroomProgress = min(
                 max((edr - referenceEdr) / (maximumEdr - referenceEdr), 0.0),
@@ -706,15 +705,27 @@ final class GammaTechnique: BrightnessTechnique {
             let highHeadroomScale = 1.0 -
                 ((1.0 - minimumHighEdrBoostFraction) * highHeadroomProgress)
             fullExtraBrightness = maxScreenBrightness * highHeadroomScale
-            gammaExponent = 1.0
         }
 
-        let targetFactor = min(
-            1.0 + (fullExtraBrightness * clampedUserBrightness),
-            max(1.0, edr)
-        )
+        let desiredLinearFactor = 1.0 + (fullExtraBrightness * clampedUserBrightness)
+        let linearFactor = min(desiredLinearFactor, max(1.0, edr))
+
+        let gammaExponent: Float
+        if preserveColorAccuracy || linearFactor >= desiredLinearFactor - 0.0005 {
+            gammaExponent = 1.0
+        } else {
+            // Only blend in the highlight-preserving midtone lift when real linear headroom
+            // cannot fulfill the full target boost, tapering smoothly to 1.0 as headroom rises.
+            let desiredExtra = max(0.0001, desiredLinearFactor - 1.0)
+            let fulfilledFraction = min(max((linearFactor - 1.0) / desiredExtra, 0.0), 1.0)
+            let exponentReduction = maxExponentReduction *
+                clampedUserBrightness *
+                (1.0 - fulfilledFraction)
+            gammaExponent = 1.0 - exponentReduction
+        }
+
         return GammaTransferParameters(
-            linearFactor: targetFactor,
+            linearFactor: linearFactor,
             gammaExponent: gammaExponent
         )
     }
@@ -750,6 +761,7 @@ final class GammaTechnique: BrightnessTechnique {
         overlayWindowControllers.removeAll()
         gammaTables.removeAll()
 
+        setRecordedActiveMidtoneCurve(false)
         Self.restoreSystemColorState()
     }
 
@@ -770,6 +782,7 @@ final class GammaTechnique: BrightnessTechnique {
             applyGammaTable(gammaTable, displayId: displayId)
         }
         gammaTables.removeValue(forKey: displayId)
+        refreshRecordedMidtoneCurveMarker()
     }
 
     private func fadeGammaParameters(
@@ -877,11 +890,27 @@ final class GammaTechnique: BrightnessTechnique {
         }
     }
 
+    private func setRecordedActiveMidtoneCurve(_ active: Bool) {
+        guard recordedActiveMidtoneCurve != active else { return }
+        recordedActiveMidtoneCurve = active
+        UserDefaults.standard.set(active, forKey: Self.activeMidtoneCurveDefaultsKey)
+    }
+
+    private func refreshRecordedMidtoneCurveMarker() {
+        let anyActiveMidtoneCurve = fadeStates.values.contains {
+            $0.appliedParameters.gammaExponent < 0.999
+        }
+        setRecordedActiveMidtoneCurve(anyActiveMidtoneCurve)
+    }
+
     private func applyGammaTable(
         _ gammaTable: GammaTable,
         displayId: CGDirectDisplayID,
         parameters: GammaTransferParameters = .neutral
     ) {
+        if parameters.gammaExponent < 0.999 {
+            setRecordedActiveMidtoneCurve(true)
+        }
         Self.colorStateLock.lock()
         defer { Self.colorStateLock.unlock() }
         let result = gammaTable.setTableForScreen(displayId: displayId, parameters: parameters)
@@ -909,11 +938,22 @@ final class GammaTechnique: BrightnessTechnique {
             "input max EDR \(inputEdrDescription), completion max EDR \(completionEdr), " +
             "readback RGB \(readback)"
         )
+        refreshRecordedMidtoneCurveMarker()
     }
 
-    private func nonHDRTargetParameters(for screen: NSScreen) -> GammaTransferParameters {
+    private func nonHDRTargetParameters(
+        for screen: NSScreen,
+        displayId: CGDirectDisplayID? = nil
+    ) -> GammaTransferParameters {
         guard !preserveColorAccuracy,
               screen.maximumPotentialExtendedDynamicRangeColorComponentValue >= limitedPresetPotentialEdrThreshold else {
+            return .neutral
+        }
+        if let displayId,
+           let recoveryState = displayRecoveryStates[displayId],
+           !recoveryState.isRecoveringFromOutage,
+           case let .waitingForHDR(startedAt, _, _) = recoveryState.hdrState,
+           Date().timeIntervalSince(startedAt) < initialSdrFallbackDelay {
             return .neutral
         }
         return Self.sdrFallbackParameters(
@@ -931,7 +971,7 @@ final class GammaTechnique: BrightnessTechnique {
     ) {
         let state = fadeState(for: displayId)
         cancelUpwardGammaAdjustment(displayId: displayId)
-        let targetParameters = nonHDRTargetParameters(for: screen)
+        let targetParameters = nonHDRTargetParameters(for: screen, displayId: displayId)
         if targetParameters.isNeutral {
             restoreNeutralGamma(displayId: displayId, gammaTable: gammaTable)
             return
@@ -1062,11 +1102,16 @@ final class GammaTechnique: BrightnessTechnique {
                   let gammaTable = self.gammaTables[displayId] else {
                 return
             }
-            guard case .ready = self.updateHDRAvailability(
+            switch self.updateHDRAvailability(
                 screen: screen,
                 displayId: displayId,
                 gammaTable: gammaTable
-            ) else {
+            ) {
+            case .ready:
+                break
+            case .retainingCurrentGamma:
+                return
+            case .unavailable:
                 if CGDisplayIsAsleep(displayId) == 0 {
                     self.applyNonHDRTargetBrightness(
                         screen: screen,
@@ -1153,11 +1198,12 @@ final class GammaTechnique: BrightnessTechnique {
         if reason == .displayParametersChanged {
             lastSystemParameterChangeDates[displayId] = Date()
         }
-        if case let .ready(newlyEngaged) = updateHDRAvailability(
+        switch updateHDRAvailability(
             screen: screen,
             displayId: displayId,
             gammaTable: gammaTable
         ) {
+        case let .ready(newlyEngaged):
             applyBoostedBrightness(
                 screen: screen,
                 displayId: displayId,
@@ -1165,13 +1211,17 @@ final class GammaTechnique: BrightnessTechnique {
                 reason: reason,
                 applyImmediately: newlyEngaged
             )
-        } else if CGDisplayIsAsleep(displayId) == 0 {
-            applyNonHDRTargetBrightness(
-                screen: screen,
-                displayId: displayId,
-                gammaTable: gammaTable,
-                reason: reason
-            )
+        case .retainingCurrentGamma:
+            break
+        case .unavailable:
+            if CGDisplayIsAsleep(displayId) == 0 {
+                applyNonHDRTargetBrightness(
+                    screen: screen,
+                    displayId: displayId,
+                    gammaTable: gammaTable,
+                    reason: reason
+                )
+            }
         }
     }
 
@@ -1288,6 +1338,8 @@ final class GammaTechnique: BrightnessTechnique {
                     reason: .integrityPoll,
                     applyImmediately: newlyEngaged
                 )
+            case .retainingCurrentGamma:
+                break
             case .unavailable:
                 guard CGDisplayIsAsleep(displayId) == 0 else {
                     recoveryState.clearGammaConflict()
@@ -1438,8 +1490,8 @@ final class GammaTechnique: BrightnessTechnique {
 
             if case let .confirmingLoss(until, retainingGamma: true) = hdrState {
                 if now < until, hdrTriggerIsVisibleAndRendering(displayId: displayId, now: now) {
-                    // Hold non-clipping transfer state while macOS settles a brief HDR headroom transition.
-                    return .unavailable
+                    // Hold current transfer state while macOS settles a brief HDR headroom dip.
+                    return .retainingCurrentGamma
                 }
                 if now < until {
                     recoveryState.hdrState = .confirmingLoss(
@@ -1465,11 +1517,12 @@ final class GammaTechnique: BrightnessTechnique {
                 beginHDRRecovery(screen: screen, displayId: displayId, reason: "HDR loss confirmed")
                 return .unavailable
 
-            case let .waitingForHDR(until, nextStepAt):
+            case let .waitingForHDR(startedAt, until, nextStepAt):
                 _ = overlayWindowControllers[displayId]?.recoverFromOcclusionIfNeeded(reason: "waiting for HDR")
                 if now >= nextStepAt, now < until {
                     let step = overlayWindowControllers[displayId]?.advanceEDRRequestStep() ?? 0
                     recoveryState.hdrState = .waitingForHDR(
+                        startedAt: startedAt,
                         until: until,
                         nextStepAt: now.addingTimeInterval(hdrRequestStepInterval)
                     )
@@ -1502,18 +1555,20 @@ final class GammaTechnique: BrightnessTechnique {
                         displayId: displayId,
                         presetLimitsHeadroom: true
                     )
+                } else if triggerHealthy {
+                    // Keep the healthy trigger rendering on screen so HDR engages immediately
+                    // as soon as macOS releases headroom instead of closing it for a cooldown.
+                    awaitSystemHeadroom(
+                        screen: screen,
+                        displayId: displayId,
+                        now: now
+                    )
                 } else if !recoveryState.hasResetTriggerDuringOutage {
                     beginTriggerResetPause(
                         screen: screen,
                         displayId: displayId,
                         now: now,
-                        silent: triggerHealthy
-                    )
-                } else if triggerHealthy {
-                    awaitSystemHeadroom(
-                        screen: screen,
-                        displayId: displayId,
-                        now: now
+                        silent: false
                     )
                 } else {
                     monitorUnavailableHDR(
@@ -1530,7 +1585,7 @@ final class GammaTechnique: BrightnessTechnique {
                     notifyHDRCooldownEnded(displayId: displayId)
                 }
                 BrightnessDiagnosticHistory.record(
-                    "Reopening HDR trigger after hysteresis reset pause for display \(displayId)"
+                    "Reopening HDR trigger after reset pause for display \(displayId)"
                 )
                 recoveryState.hdrState = nil
                 return beginHDREngagement(screen: screen, displayId: displayId)
@@ -1571,20 +1626,25 @@ final class GammaTechnique: BrightnessTechnique {
                         minimumInterval: unavailableTriggerRetryInterval
                     )
                 } else {
+                    let retryDelay = min(
+                        maximumUnavailableTriggerRetryInterval,
+                        unavailableTriggerRetryInterval * pow(2.0, Double(min(recoveryState.unavailableRetryCount, 4)))
+                    )
+                    recoveryState.unavailableRetryCount += 1
                     recoveryState.preferredAnchorIndex += 1
                     closeHDROverlay(displayId: displayId)
                     recoveryState.hdrState = nil
                     _ = beginHDREngagement(screen: screen, displayId: displayId)
                     overlayWindowControllers[displayId]?.setHighFrequencyRendering(false)
                     recoveryState.hdrState = .monitoringUnavailable(
-                        nextRetryAt: now.addingTimeInterval(unavailableTriggerRetryInterval)
+                        nextRetryAt: now.addingTimeInterval(retryDelay)
                     )
                     recordHDRRecoveryObservationIfNeeded(
                         screen: screen,
                         displayId: displayId,
                         recoveryState: recoveryState,
-                        message: "Recreated HDR trigger during periodic availability retry",
-                        minimumInterval: unavailableTriggerRetryInterval
+                        message: "Recreated HDR trigger during periodic availability retry (next retry in \(Int(retryDelay))s)",
+                        minimumInterval: retryDelay
                     )
                 }
                 return .unavailable
@@ -1626,7 +1686,7 @@ final class GammaTechnique: BrightnessTechnique {
                     "\(retainingGamma ? "retained" : "non-HDR") gamma and retained trigger",
                 newOutage: true
             )
-            return .unavailable
+            return retainingGamma ? .retainingCurrentGamma : .unavailable
         }
 
         let becameReady = !recoveryState.isHDRReady
@@ -1711,6 +1771,7 @@ final class GammaTechnique: BrightnessTechnique {
 
         let effectiveDelay = max(0, initialDelay)
         recoveryState.hdrState = .waitingForHDR(
+            startedAt: now,
             until: now.addingTimeInterval(effectiveDelay + hdrEngagementTimeout),
             nextStepAt: now.addingTimeInterval(
                 effectiveDelay > 0 ? effectiveDelay : hdrRequestStepInterval
@@ -1719,7 +1780,7 @@ final class GammaTechnique: BrightnessTechnique {
         recordHDRRecovery(
             screen: screen,
             displayId: displayId,
-            message: "\(reason); non-HDR gamma (\(nonHDRTargetParameters(for: screen))), stepping HDR trigger request for \(Int(ceil(hdrEngagementTimeout)))s",
+            message: "\(reason); non-HDR gamma (\(nonHDRTargetParameters(for: screen, displayId: displayId))), stepping HDR trigger request for \(Int(ceil(hdrEngagementTimeout)))s",
             newOutage: newOutage
         )
     }
@@ -1751,7 +1812,7 @@ final class GammaTechnique: BrightnessTechnique {
         recordHDRRecovery(
             screen: screen,
             displayId: displayId,
-            message: "Pausing HDR trigger for \(pauseSeconds)s to clear EDR hysteresis before reopening"
+            message: "Pausing HDR trigger for \(pauseSeconds)s before reopening on another anchor"
         )
     }
 
@@ -1907,6 +1968,7 @@ final class GammaTechnique: BrightnessTechnique {
         state.targetParameters = nil
         state.appliedParameters = .neutral
         applyGammaTable(gammaTable, displayId: displayId)
+        refreshRecordedMidtoneCurveMarker()
     }
 
     private func reapplyGammaTableIfNeeded(
@@ -2052,7 +2114,7 @@ final class GammaTechnique: BrightnessTechnique {
         report += " - HDR loss confirmation: \(String(format: "%.1f", hdrLossConfirmationDuration))s\n"
         report += " - HDR transient loss grace with visible rendering trigger: \(String(format: "%.1f", hdrTransientLossGraceDuration))s\n"
         report += " - HDR recovery stabilization: \(String(format: "%.1f", hdrRecoveryStabilizationDuration))s\n"
-        report += " - HDR trigger hysteresis reset pause: \(Int(hdrTriggerResetPauseDuration))s\n"
+        report += " - HDR trigger reset pause: \(Int(hdrTriggerResetPauseDuration))s\n"
         report += " - Consecutive gamma recovery counts: \(consecutiveGammaRecoveries)\n"
         report += " - Gamma capture failures: \(gammaCaptureFailures)\n"
         report += " - Gamma-conflict isolated displays: \(gammaConflictDisplayIds.sorted())\n"
@@ -2069,10 +2131,10 @@ final class GammaTechnique: BrightnessTechnique {
         case let .confirmingLoss(until, retainingGamma):
             return "confirming HDR loss with \(retainingGamma ? "retained" : "non-HDR") gamma, " +
                 "\(max(0, Int(ceil(until.timeIntervalSinceNow))))s remaining"
-        case let .waitingForHDR(until, _):
+        case let .waitingForHDR(_, until, _):
             return "waiting for HDR with stepped headroom requests, \(max(0, Int(ceil(until.timeIntervalSinceNow))))s remaining"
         case let .resettingTrigger(reopenAt, silent):
-            return "pausing trigger to clear EDR hysteresis (\(silent ? "silent" : "notified")), " +
+            return "pausing trigger before reopening (\(silent ? "silent" : "notified")), " +
                 "\(max(0, Int(ceil(reopenAt.timeIntervalSinceNow))))s remaining"
         case let .awaitingSystemHeadroom(nextProbeAt):
             return "silently awaiting system EDR headroom, next probe in " +
