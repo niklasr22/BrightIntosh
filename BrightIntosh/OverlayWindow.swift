@@ -200,43 +200,33 @@ final class OverlayWindowController: NSWindowController, NSWindowDelegate {
         return anchors[safeIndex]
     }
 
-    /// Inset edge anchors clear of rounded display corners and top-center camera housings.
+    /// Corner anchors tucked just inside rounded display corners so the 1x1 trigger stays
+    /// unobtrusive while remaining clear of display corner masks and top-center camera housings.
     private func triggerAnchors(for screen: NSScreen) -> [CGPoint] {
         let frame = screen.frame
-        guard frame.width >= 4, frame.height >= 4 else {
+        guard frame.width >= 12, frame.height >= 12 else {
             return [CGPoint(x: frame.minX, y: max(frame.minY, frame.maxY - 1))]
         }
 
-        let horizontalInset = min(64, max(24, floor(frame.width * 0.05)))
-        let topY = frame.maxY - 1
-        let bottomY = frame.minY
-        let midY = floor(frame.midY)
+        let hasRoundedTopCorners =
+            screen.safeAreaInsets.top > 0 ||
+            screen.auxiliaryTopLeftArea != nil ||
+            screen.auxiliaryTopRightArea != nil
+        let topCornerInset: CGFloat = hasRoundedTopCorners ? 5 : 0
 
-        let topLeftX: CGFloat
-        if let topLeftArea = screen.auxiliaryTopLeftArea,
-           topLeftArea.width > horizontalInset + 4 {
-            topLeftX = min(topLeftArea.maxX - 2, topLeftArea.minX + horizontalInset)
-        } else {
-            topLeftX = min(frame.maxX - 1, frame.minX + horizontalInset)
-        }
+        let topLeft = CGPoint(
+            x: frame.minX + topCornerInset,
+            y: frame.maxY - 1 - topCornerInset
+        )
+        let topRight = CGPoint(
+            x: frame.maxX - 1 - topCornerInset,
+            y: frame.maxY - 1 - topCornerInset
+        )
+        let bottomLeft = CGPoint(x: frame.minX, y: frame.minY)
+        let bottomRight = CGPoint(x: frame.maxX - 1, y: frame.minY)
+        let leftEdgeMid = CGPoint(x: frame.minX, y: floor(frame.midY))
 
-        let topRightX: CGFloat
-        if let topRightArea = screen.auxiliaryTopRightArea,
-           topRightArea.width > horizontalInset + 4 {
-            topRightX = max(topRightArea.minX + 1, topRightArea.maxX - horizontalInset - 1)
-        } else {
-            topRightX = max(frame.minX, frame.maxX - horizontalInset - 1)
-        }
-
-        let bottomInsetX = min(frame.maxX - 1, frame.minX + horizontalInset)
-
-        return [
-            CGPoint(x: floor(topLeftX), y: topY),
-            CGPoint(x: floor(topRightX), y: topY),
-            CGPoint(x: frame.minX, y: midY),
-            CGPoint(x: frame.maxX - 1, y: midY),
-            CGPoint(x: floor(bottomInsetX), y: bottomY),
-        ]
+        return [topLeft, topRight, bottomLeft, bottomRight, leftEdgeMid]
     }
 
     @discardableResult
