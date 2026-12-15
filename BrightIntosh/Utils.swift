@@ -204,14 +204,23 @@ func isDeviceSupported() -> Bool {
     return false
 }
 
+func isBuiltInProledDisplay(_ screen: NSScreen) -> Bool {
+    guard let displayId = screen.displayId,
+          CGDisplayIsBuiltin(displayId) != 0,
+          let device = getModelIdentifier() else {
+        return false
+    }
+    return proledDevices.contains(device)
+}
+
 // Reference bonus gamma for a max EDR value
 func getScreenRefGamma(_ screen: NSScreen) -> (Float, Float) {
+    if isBuiltInProledDisplay(screen) {
+        // 2000 nits peak at 600 nits SDR; 1000 nits sustained full-screen
+        return (3.33, 0.55)
+    }
     if let displayId = screen.displayId, CGDisplayIsBuiltin(displayId) != 0 {
         let device = getModelIdentifier()
-        if let device, proledDevices.contains(device) {
-            // 2000 nits peak at 600 nits SDR; 1000 nits sustained full-screen
-            return (3.33, 0.55)
-        }
         if let device,
             sdr600nitsDevices.contains(device)
         {

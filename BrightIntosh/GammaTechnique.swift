@@ -68,7 +68,7 @@ class GammaTable: CustomStringConvertible {
     /// Channel peaks above this value indicate an already-scaled transfer table rather than a neutral baseline.
     static let boostedBaselineThreshold: CGGammaValue = 1.02
     /// Midpoint-to-endpoint ratio above which a table may reflect a previously applied midtone lift.
-    static let elevatedMidtoneRatioThreshold: CGGammaValue = 0.54
+    static let elevatedMidtoneRatioThreshold: CGGammaValue = 0.525
 
     var redTable: [CGGammaValue] = [CGGammaValue](repeating: 0, count: Int(tableSize))
     var greenTable: [CGGammaValue] = [CGGammaValue](repeating: 0, count: Int(tableSize))
@@ -348,6 +348,9 @@ final class GammaTechnique: BrightnessTechnique {
     /// Maximum power-curve exponent reduction (`1.0 -> 0.84`) used for highlight-preserving SDR
     /// midtone lift while system EDR headroom is capped at 1.0.
     private static let sdrFallbackMaxExponentReduction: Float = 0.16
+    /// Gentler power-curve exponent reduction (`1.0 -> 0.91`) for built-in OLED displays to
+    /// limit sustained average pixel luminance while system headroom is capped.
+    private static let proledSdrFallbackMaxExponentReduction: Float = 0.09
     private let gammaFadeDuration: TimeInterval = 0.2
     private let gammaFadeFrameInterval: Duration = .milliseconds(16)
     private let gammaFactorEpsilon: Float = 0.001
@@ -638,15 +641,22 @@ final class GammaTechnique: BrightnessTechnique {
         BrightIntoshSettings.shared.preserveColorAccuracy
     }
 
+    private static func maxSdrFallbackExponentReduction(for screen: NSScreen) -> Float {
+        isBuiltInProledDisplay(screen)
+            ? proledSdrFallbackMaxExponentReduction
+            : sdrFallbackMaxExponentReduction
+    }
+
     private static func sdrFallbackParameters(
         userBrightness: Float,
-        preserveColorAccuracy: Bool
+        preserveColorAccuracy: Bool,
+        maxExponentReduction: Float = sdrFallbackMaxExponentReduction
     ) -> GammaTransferParameters {
         let clampedUserBrightness = min(max(userBrightness, 0.0), 1.0)
         guard !preserveColorAccuracy, clampedUserBrightness > 0.0001 else {
             return .neutral
         }
-        let exponent = 1.0 - (sdrFallbackMaxExponentReduction * clampedUserBrightness)
+        let exponent = 1.0 - (maxExponentReduction * clampedUserBrightness)
         return GammaTransferParameters(linearFactor: 1.0, gammaExponent: exponent)
     }
 
@@ -655,7 +665,8 @@ final class GammaTechnique: BrightnessTechnique {
         maxScreenBrightness: Float,
         referenceEdr: Float,
         currentEdr: CGFloat,
-        preserveColorAccuracy: Bool
+        preserveColorAccuracy: Bool,
+        maxExponentReduction: Float = sdrFallbackMaxExponentReduction
     ) -> GammaTransferParameters {
         let maximumEdr: Float = 16.0
         let edr = Float(currentEdr)
@@ -666,7 +677,8 @@ final class GammaTechnique: BrightnessTechnique {
         guard edr > 1.0 else {
             return sdrFallbackParameters(
                 userBrightness: clampedUserBrightness,
-                preserveColorAccuracy: preserveColorAccuracy
+                preserveColorAccuracy: preserveColorAccuracy,
+                maxExponentReduction: maxExponentReduction
             )
         }
 
@@ -681,7 +693,7 @@ final class GammaTechnique: BrightnessTechnique {
             } else {
                 // Smoothly blend the highlight-preserving midtone curve out as real linear EDR
                 // headroom ramps in, keeping brightness continuous across the HDR threshold.
-                let exponentReduction = sdrFallbackMaxExponentReduction *
+                let exponentReduction = maxExponentReduction *
                     clampedUserBrightness *
                     (1.0 - lowHeadroomProgress)
                 gammaExponent = 1.0 - exponentReduction
@@ -906,7 +918,8 @@ final class GammaTechnique: BrightnessTechnique {
         }
         return Self.sdrFallbackParameters(
             userBrightness: userBrightness,
-            preserveColorAccuracy: false
+            preserveColorAccuracy: false,
+            maxExponentReduction: Self.maxSdrFallbackExponentReduction(for: screen)
         )
     }
 
@@ -962,7 +975,8 @@ final class GammaTechnique: BrightnessTechnique {
             maxScreenBrightness: maxScreenBrightness,
             referenceEdr: referenceEdr,
             currentEdr: currentEdr,
-            preserveColorAccuracy: preserveColorAccuracy
+            preserveColorAccuracy: preserveColorAccuracy,
+            maxExponentReduction: Self.maxSdrFallbackExponentReduction(for: screen)
         )
 
         let state = fadeState(for: displayId)
@@ -1071,7 +1085,8 @@ final class GammaTechnique: BrightnessTechnique {
                 maxScreenBrightness: maxScreenBrightness,
                 referenceEdr: referenceEdr,
                 currentEdr: currentEdr,
-                preserveColorAccuracy: self.preserveColorAccuracy
+                preserveColorAccuracy: self.preserveColorAccuracy,
+                maxExponentReduction: Self.maxSdrFallbackExponentReduction(for: screen)
             )
             guard deadlineReached || stabilizedParameters.isApproximatelyEqual(
                 to: proposedParameters,
