@@ -98,11 +98,9 @@ class GammaTable: CustomStringConvertible {
         return table
     }
     
-    @discardableResult
-    func setTableForScreen(
-        displayId: CGDirectDisplayID,
+    func transformedTables(
         parameters: GammaTransferParameters = .neutral
-    ) -> CGError {
+    ) -> (red: [CGGammaValue], green: [CGGammaValue], blue: [CGGammaValue]) {
         self.parameters = parameters
         var newRedTable = redTable
         var newGreenTable = greenTable
@@ -116,6 +114,15 @@ class GammaTable: CustomStringConvertible {
             newGreenTable[i] = parameters.transformSample(newGreenTable[i], channelEndpoint: greenEndpoint)
             newBlueTable[i] = parameters.transformSample(newBlueTable[i], channelEndpoint: blueEndpoint)
         }
+        return (newRedTable, newGreenTable, newBlueTable)
+    }
+
+    @discardableResult
+    func setTableForScreen(
+        displayId: CGDirectDisplayID,
+        parameters: GammaTransferParameters = .neutral
+    ) -> CGError {
+        var (newRedTable, newGreenTable, newBlueTable) = transformedTables(parameters: parameters)
         return CGSetDisplayTransferByTable(displayId, GammaTable.tableSize, &newRedTable, &newGreenTable, &newBlueTable)
     }
     
@@ -256,6 +263,134 @@ class GammaTable: CustomStringConvertible {
     }
 }
 
+/// Applies display gamma LUT updates on a dedicated serial background queue while coalescing
+/// rapid updates (such as interactive slider drags) to the latest table per display so
+/// `CGSetDisplayTransferByTable` never stalls the main UI thread.
+private final class CoalescingGammaApplier: @unchecked Sendable {
+    private struct Request {
+        var red: [CGGammaValue]
+        var green: [CGGammaValue]
+        var blue: [CGGammaValue]
+        let parameters: GammaTransferParameters
+        let globalGeneration: UInt64
+        let displayGeneration: UInt64
+    }
+
+    private let queue = DispatchQueue(
+        label: "de.brightintosh.gamma-apply",
+        qos: .userInteractive
+    )
+    private let stateLock = NSLock()
+    private var pendingRequests: [CGDirectDisplayID: Request] = [:]
+    private var activeDisplayIds: Set<CGDirectDisplayID> = []
+    private var isDrainScheduled = false
+    private var globalGeneration: UInt64 = 0
+    private var displayGenerations: [CGDirectDisplayID: UInt64] = [:]
+
+    func enqueue(
+        displayId: CGDirectDisplayID,
+        red: [CGGammaValue],
+        green: [CGGammaValue],
+        blue: [CGGammaValue],
+        parameters: GammaTransferParameters,
+        colorStateLock: NSLock
+    ) {
+        stateLock.lock()
+        let currentGlobalGeneration = globalGeneration
+        let currentDisplayGeneration = displayGenerations[displayId, default: 0]
+        pendingRequests[displayId] = Request(
+            red: red,
+            green: green,
+            blue: blue,
+            parameters: parameters,
+            globalGeneration: currentGlobalGeneration,
+            displayGeneration: currentDisplayGeneration
+        )
+        let shouldSchedule = !isDrainScheduled
+        isDrainScheduled = true
+        stateLock.unlock()
+
+        if shouldSchedule {
+            queue.async { [weak self] in
+                self?.drain(colorStateLock: colorStateLock)
+            }
+        }
+    }
+
+    func cancelAll() {
+        stateLock.lock()
+        globalGeneration &+= 1
+        pendingRequests.removeAll()
+        stateLock.unlock()
+    }
+
+    func cancel(displayId: CGDirectDisplayID) {
+        stateLock.lock()
+        displayGenerations[displayId, default: 0] &+= 1
+        pendingRequests.removeValue(forKey: displayId)
+        stateLock.unlock()
+    }
+
+    func hasPendingOrActive(displayId: CGDirectDisplayID) -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return pendingRequests[displayId] != nil || activeDisplayIds.contains(displayId)
+    }
+
+    private func drain(colorStateLock: NSLock) {
+        while true {
+            stateLock.lock()
+            guard let (displayId, request) = pendingRequests.first else {
+                isDrainScheduled = false
+                stateLock.unlock()
+                return
+            }
+            pendingRequests.removeValue(forKey: displayId)
+            activeDisplayIds.insert(displayId)
+            stateLock.unlock()
+
+            var red = request.red
+            var green = request.green
+            var blue = request.blue
+            var result: CGError = .success
+            var didApply = false
+
+            colorStateLock.lock()
+            stateLock.lock()
+            let stillValid =
+                request.globalGeneration == globalGeneration &&
+                request.displayGeneration == displayGenerations[displayId, default: 0]
+            stateLock.unlock()
+
+            if stillValid {
+                result = CGSetDisplayTransferByTable(
+                    displayId,
+                    GammaTable.tableSize,
+                    &red,
+                    &green,
+                    &blue
+                )
+                didApply = true
+            }
+            colorStateLock.unlock()
+
+            stateLock.lock()
+            activeDisplayIds.remove(displayId)
+            stateLock.unlock()
+
+            if didApply, result != .success {
+                let parameters = request.parameters
+                let errorCode = result.rawValue
+                Task { @MainActor in
+                    BrightnessDiagnosticHistory.record(
+                        "CGSetDisplayTransferByTable failed for display \(displayId), \(parameters), error \(errorCode)"
+                    )
+                }
+            }
+        }
+    }
+}
+
 @MainActor
 final class GammaTechnique: BrightnessTechnique {
     private(set) var isEnabled = false
@@ -321,6 +456,8 @@ final class GammaTechnique: BrightnessTechnique {
         /// Latest time a deferred upward adjustment may be postponed to, so a display
         /// whose EDR never settles still receives its upward gamma.
         var upwardAdjustmentDeadline: Date?
+        var lastRecordedApplicationDate: Date?
+        var deferredDiagnosticTask: Task<Void, Never>?
     }
 
     private struct GammaApplicationContext {
@@ -348,6 +485,7 @@ final class GammaTechnique: BrightnessTechnique {
     private var nextGammaIntegrityCheck = Date.distantPast
     private var recordedActiveMidtoneCurve = false
     nonisolated private static let colorStateLock = NSLock()
+    nonisolated private static let gammaApplier = CoalescingGammaApplier()
     /// Marker persisted while an SDR midtone curve is live so startup baseline capture only
     /// restores ColorSync if the previous run terminated without restoring the curve.
     private static let activeMidtoneCurveDefaultsKey = "brightIntoshActiveMidtoneCurve"
@@ -392,6 +530,7 @@ final class GammaTechnique: BrightnessTechnique {
     private let gammaConflictConfirmationDuration: TimeInterval = 6
 
     nonisolated static func restoreSystemColorState() {
+        gammaApplier.cancelAll()
         colorStateLock.lock()
         defer { colorStateLock.unlock() }
         CGDisplayRestoreColorSyncSettings()
@@ -598,9 +737,14 @@ final class GammaTechnique: BrightnessTechnique {
             return
         }
 
+        let screensById: [CGDirectDisplayID: NSScreen] = Dictionary(
+            uniqueKeysWithValues: NSScreen.screens.compactMap { screen in
+                screen.displayId.map { ($0, screen) }
+            }
+        )
         for displayId in gammaTables.keys {
             guard isEnabled else { return }
-            guard let screen = screenForDisplay(displayId),
+            guard let screen = screensById[displayId],
                   let gammaTable = gammaTables[displayId] else {
                 continue
             }
@@ -748,6 +892,7 @@ final class GammaTechnique: BrightnessTechnique {
         for state in fadeStates.values {
             state.task?.cancel()
             state.upwardAdjustmentTask?.cancel()
+            state.deferredDiagnosticTask?.cancel()
         }
         fadeStates.removeAll()
         deferredGammaCaptureDisplayIds.removeAll()
@@ -776,6 +921,7 @@ final class GammaTechnique: BrightnessTechnique {
         BrightnessDiagnosticHistory.record("Removing display \(displayId) from gamma technique")
         fadeStates[displayId]?.task?.cancel()
         fadeStates[displayId]?.upwardAdjustmentTask?.cancel()
+        fadeStates[displayId]?.deferredDiagnosticTask?.cancel()
         fadeStates.removeValue(forKey: displayId)
         displayRecoveryStates.removeValue(forKey: displayId)
         gammaCaptureFailures.removeValue(forKey: displayId)
@@ -809,6 +955,7 @@ final class GammaTechnique: BrightnessTechnique {
             if state.appliedParameters.isApproximatelyEqual(to: targetParameters, epsilon: gammaFactorEpsilon) {
                 if context.reason == .displayParametersChanged,
                    !targetParameters.isNeutral,
+                   !Self.gammaApplier.hasPendingOrActive(displayId: displayId),
                    !gammaIsFadedOut(displayId: displayId),
                    let driftDetails = reapplyGammaTableIfNeeded(
                        gammaTable,
@@ -828,16 +975,41 @@ final class GammaTechnique: BrightnessTechnique {
         state.targetParameters = targetParameters
         state.task?.cancel()
 
-        if startParameters.isApproximatelyEqual(to: targetParameters, epsilon: gammaFactorEpsilon) {
-            applyGammaTable(gammaTable, displayId: displayId, parameters: targetParameters)
-            state.appliedParameters = targetParameters
-            state.task = nil
-            recordCompletedGammaApplication(
+        // Interactive slider drags and continuous system brightness updates fire rapidly;
+        // restarting a 200ms smoothstep fade on every event stalls movement and causes jumps.
+        let applyDirectly =
+            context.reason == .brightnessSettingChanged ||
+            context.reason == .displayParametersChanged ||
+            startParameters.isApproximatelyEqual(to: targetParameters, epsilon: gammaFactorEpsilon)
+
+        if applyDirectly {
+            applyGammaTable(
                 gammaTable,
                 displayId: displayId,
                 parameters: targetParameters,
-                context: context
+                asynchronous: true
             )
+            state.appliedParameters = targetParameters
+            state.task = nil
+            if context.reason == .brightnessSettingChanged {
+                refreshRecordedMidtoneCurveMarker()
+                scheduleDeferredGammaDiagnostic(
+                    gammaTable,
+                    displayId: displayId,
+                    parameters: targetParameters,
+                    context: context
+                )
+            } else {
+                state.deferredDiagnosticTask?.cancel()
+                state.deferredDiagnosticTask = nil
+                recordCompletedGammaApplication(
+                    gammaTable,
+                    displayId: displayId,
+                    parameters: targetParameters,
+                    context: context,
+                    throttleInterval: context.reason == .displayParametersChanged ? 0.5 : 0
+                )
+            }
             return
         }
 
@@ -853,7 +1025,12 @@ final class GammaTechnique: BrightnessTechnique {
                     progress: easedProgress
                 )
 
-                self.applyGammaTable(gammaTable, displayId: displayId, parameters: nextParameters)
+                self.applyGammaTable(
+                    gammaTable,
+                    displayId: displayId,
+                    parameters: nextParameters,
+                    asynchronous: true
+                )
                 state.appliedParameters = nextParameters
 
                 if progress >= 1.0 {
@@ -913,11 +1090,25 @@ final class GammaTechnique: BrightnessTechnique {
     private func applyGammaTable(
         _ gammaTable: GammaTable,
         displayId: CGDirectDisplayID,
-        parameters: GammaTransferParameters = .neutral
+        parameters: GammaTransferParameters = .neutral,
+        asynchronous: Bool = false
     ) {
         if parameters.gammaExponent < 0.999 {
             setRecordedActiveMidtoneCurve(true)
         }
+        if asynchronous {
+            let (red, green, blue) = gammaTable.transformedTables(parameters: parameters)
+            Self.gammaApplier.enqueue(
+                displayId: displayId,
+                red: red,
+                green: green,
+                blue: blue,
+                parameters: parameters,
+                colorStateLock: Self.colorStateLock
+            )
+            return
+        }
+        Self.gammaApplier.cancel(displayId: displayId)
         Self.colorStateLock.lock()
         defer { Self.colorStateLock.unlock() }
         let result = gammaTable.setTableForScreen(displayId: displayId, parameters: parameters)
@@ -928,12 +1119,43 @@ final class GammaTechnique: BrightnessTechnique {
         }
     }
 
-    private func recordCompletedGammaApplication(
+    private func scheduleDeferredGammaDiagnostic(
         _ gammaTable: GammaTable,
         displayId: CGDirectDisplayID,
         parameters: GammaTransferParameters,
         context: GammaApplicationContext
     ) {
+        let state = fadeState(for: displayId)
+        state.deferredDiagnosticTask?.cancel()
+        state.deferredDiagnosticTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let self, !Task.isCancelled, self.isEnabled else { return }
+            state.deferredDiagnosticTask = nil
+            self.recordCompletedGammaApplication(
+                gammaTable,
+                displayId: displayId,
+                parameters: parameters,
+                context: context
+            )
+        }
+    }
+
+    private func recordCompletedGammaApplication(
+        _ gammaTable: GammaTable,
+        displayId: CGDirectDisplayID,
+        parameters: GammaTransferParameters,
+        context: GammaApplicationContext,
+        throttleInterval: TimeInterval = 0
+    ) {
+        refreshRecordedMidtoneCurveMarker()
+        let now = Date()
+        let state = fadeState(for: displayId)
+        if throttleInterval > 0,
+           let lastDate = state.lastRecordedApplicationDate,
+           now.timeIntervalSince(lastDate) < throttleInterval {
+            return
+        }
+        state.lastRecordedApplicationDate = now
         let readback = gammaTable.currentLastValuesDescription(displayId: displayId)
         let inputEdrDescription = String(format: "%.4f", context.inputEdr)
         let completionEdr = screenForDisplay(displayId).map {
@@ -945,7 +1167,6 @@ final class GammaTechnique: BrightnessTechnique {
             "input max EDR \(inputEdrDescription), completion max EDR \(completionEdr), " +
             "readback RGB \(readback)"
         )
-        refreshRecordedMidtoneCurveMarker()
     }
 
     private func nonHDRTargetParameters(
@@ -1031,8 +1252,10 @@ final class GammaTechnique: BrightnessTechnique {
             state.appliedParameters.linearFactor,
             state.targetParameters?.linearFactor ?? state.appliedParameters.linearFactor
         )
+        let headroomConstrained = Float(currentEdr) < parameters.linearFactor + 0.15
         let shouldStabilizeUpwardAdjustment =
             !applyImmediately &&
+            headroomConstrained &&
             (reason == .displayParametersChanged || reason == .integrityPoll)
 
         if shouldStabilizeUpwardAdjustment,
@@ -1370,6 +1593,7 @@ final class GammaTechnique: BrightnessTechnique {
             if let state = fadeStates[displayId],
                state.task == nil,
                state.upwardAdjustmentTask == nil,
+               !Self.gammaApplier.hasPendingOrActive(displayId: displayId),
                let targetParameters = state.targetParameters,
                state.appliedParameters.isApproximatelyEqual(
                    to: targetParameters,
@@ -2056,6 +2280,7 @@ final class GammaTechnique: BrightnessTechnique {
         }
         fadeStates[displayId]?.task?.cancel()
         fadeStates[displayId]?.upwardAdjustmentTask?.cancel()
+        fadeStates[displayId]?.deferredDiagnosticTask?.cancel()
         fadeStates.removeValue(forKey: displayId)
         displayRecoveryStates.removeValue(forKey: displayId)
         gammaTables.removeValue(forKey: displayId)
@@ -2077,6 +2302,7 @@ final class GammaTechnique: BrightnessTechnique {
         gammaCaptureFailures[displayId] = reason
         fadeStates[displayId]?.task?.cancel()
         fadeStates[displayId]?.upwardAdjustmentTask?.cancel()
+        fadeStates[displayId]?.deferredDiagnosticTask?.cancel()
         fadeStates.removeValue(forKey: displayId)
         displayRecoveryStates.removeValue(forKey: displayId)
         notifyHDRCooldownEnded(displayId: displayId)

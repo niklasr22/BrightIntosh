@@ -114,6 +114,8 @@ class BrightIntoshSettings {
         }
     }
     
+    private var brightnessPersistenceTask: Task<Void, Never>?
+
     public var brightness: Float = BrightIntoshSettings.getUserDefault(key: "brightness", defaultValue: 1.0) {
         didSet {
             let clampedBrightness = min(max(brightness, 0), 1)
@@ -123,8 +125,25 @@ class BrightIntoshSettings {
             guard abs(oldValue - clampedBrightness) > 0.0001 else {
                 return
             }
-            BrightIntoshSettings.defaults.setValue(brightness, forKey: "brightness")
+            scheduleBrightnessPersistence(clampedBrightness)
             callListeners(setting: "brightness")
+        }
+    }
+
+    public func flushPendingBrightnessPersistence() {
+        guard brightnessPersistenceTask != nil else { return }
+        brightnessPersistenceTask?.cancel()
+        brightnessPersistenceTask = nil
+        BrightIntoshSettings.defaults.setValue(brightness, forKey: "brightness")
+    }
+
+    private func scheduleBrightnessPersistence(_ value: Float) {
+        brightnessPersistenceTask?.cancel()
+        brightnessPersistenceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled else { return }
+            BrightIntoshSettings.defaults.setValue(value, forKey: "brightness")
+            self?.brightnessPersistenceTask = nil
         }
     }
     

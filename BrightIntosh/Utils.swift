@@ -182,19 +182,22 @@ func isClamshellClosed() -> Bool? {
     return nil
 }
 
-func getModelIdentifier() -> String? {
+private let cachedModelIdentifier: String? = {
     let service = IOServiceGetMatchingService(
         kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"))
-    var modelIdentifier: String?
+    guard service != 0 else { return nil }
+    defer { IOObjectRelease(service) }
     if let modelData = IORegistryEntryCreateCFProperty(
         service, "model" as CFString, kCFAllocatorDefault, 0
-    ).takeRetainedValue() as? Data {
-        modelIdentifier = String(data: modelData, encoding: .utf8)?.trimmingCharacters(
+    )?.takeRetainedValue() as? Data {
+        return String(data: modelData, encoding: .utf8)?.trimmingCharacters(
             in: .controlCharacters)
     }
+    return nil
+}()
 
-    IOObjectRelease(service)
-    return modelIdentifier
+func getModelIdentifier() -> String? {
+    cachedModelIdentifier
 }
 
 func isDeviceSupported() -> Bool {
