@@ -120,8 +120,12 @@ private func timeoutErrorMessage(_ context: String, seconds: Double) -> String {
 }
 
 
+private func matchesExternalDisplayName(_ localizedName: String, baseName: String) -> Bool {
+    localizedName == baseName || localizedName.hasPrefix("\(baseName) (")
+}
+
 func isExternalXDRDisplay(screen: NSScreen) -> Bool {
-    externalXdrDisplays.contains(screen.localizedName)
+    externalXdrDisplays.contains { matchesExternalDisplayName(screen.localizedName, baseName: $0) }
 }
 
 @MainActor func isScreenSupportedForBrightIntosh(
@@ -231,7 +235,15 @@ func getScreenRefGamma(_ screen: NSScreen) -> (Float, Float) {
         }
         return (3.2, 0.59)
     }
-    // Studio/Pro Display XDR
+    if matchesExternalDisplayName(screen.localizedName, baseName: "Studio Display XDR") {
+        // 2000 nits peak at 1000 nits SDR
+        return (2.0, 0.6)
+    }
+    if matchesExternalDisplayName(screen.localizedName, baseName: "Pro Display XDR") {
+        // 1600 nits peak at 500 nits SDR
+        return (3.2, 0.6)
+    }
+    // Other external XDR displays
     return (2.66, 0.6)
 }
 
