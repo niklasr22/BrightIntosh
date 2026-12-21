@@ -334,8 +334,19 @@ private func appendSettingsDiagnostics(to report: inout String) {
     report += " - Disable when lid closed: \(settings.disableWhenLidClosed)\n"
     report += " - Show HDR retry cooldown notice: \(settings.showHDRRetryCooldownNotice)\n"
     report += " - Show incompatible apps notice: \(settings.showIncompatibleAppsNotice)\n"
+    report += " - Show in Dock: \(settings.showInDock)\n"
+    report += " - Activation policy: \(activationPolicyDescription(NSApp.activationPolicy()))\n"
     if let lastBrightnessFailureReason = SupportReportContext.lastBrightnessFailureReason {
         report += " - Last brightness failure reason: \(lastBrightnessFailureReason)\n"
+    }
+}
+
+private func activationPolicyDescription(_ policy: NSApplication.ActivationPolicy) -> String {
+    switch policy {
+    case .regular: return "regular"
+    case .accessory: return "accessory"
+    case .prohibited: return "prohibited"
+    @unknown default: return "unknown(\(policy.rawValue))"
     }
 }
 

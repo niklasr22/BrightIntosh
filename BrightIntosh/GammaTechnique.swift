@@ -481,6 +481,7 @@ final class GammaTechnique: BrightnessTechnique {
     private var lastFailureState: String?
     private var hdrRecoverySummaries: [CGDirectDisplayID: (onset: String, beforeRecreation: String?, latest: String)] = [:]
     private var integrityPollTask: Task<Void, Never>?
+    private var activeSpaceObserver: NSObjectProtocol?
     private var gammaConflictChecksAllowedAfter = Date.distantPast
     private var nextGammaIntegrityCheck = Date.distantPast
     private var recordedActiveMidtoneCurve = false
@@ -567,6 +568,7 @@ final class GammaTechnique: BrightnessTechnique {
             }
         }
         isEnabled = true
+        registerActiveSpaceObserverIfNeeded()
         gammaConflictChecksAllowedAfter = Date().addingTimeInterval(gammaConflictGraceDuration)
         BrightnessDiagnosticHistory.record(
             "Gamma technique enabled for displays \(screens.compactMap(\.displayId).sorted())"
@@ -887,6 +889,7 @@ final class GammaTechnique: BrightnessTechnique {
             "Cleaning up gamma technique: \(reason); overlays \(overlayWindowControllers.keys.sorted()), gamma displays \(gammaTables.keys.sorted())"
         )
         isEnabled = false
+        unregisterActiveSpaceObserver()
         integrityPollTask?.cancel()
         integrityPollTask = nil
         for state in fadeStates.values {
@@ -915,6 +918,37 @@ final class GammaTechnique: BrightnessTechnique {
 
         setRecordedActiveMidtoneCurve(false)
         Self.restoreSystemColorState()
+    }
+
+    private func registerActiveSpaceObserverIfNeeded() {
+        guard activeSpaceObserver == nil else { return }
+        activeSpaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.handleActiveSpaceDidChange()
+            }
+        }
+    }
+
+    private func unregisterActiveSpaceObserver() {
+        if let activeSpaceObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(activeSpaceObserver)
+            self.activeSpaceObserver = nil
+        }
+    }
+
+    private func handleActiveSpaceDidChange() {
+        guard isEnabled else { return }
+        for controller in overlayWindowControllers.values {
+            controller.orderFrontOnActiveSpace()
+        }
+        let hasPendingRecovery = displayRecoveryStates.values.contains { $0.hdrState != nil }
+        if hasPendingRecovery {
+            recoverChangedDisplayState()
+        }
     }
 
     private func removeDisplay(_ displayId: CGDirectDisplayID) {

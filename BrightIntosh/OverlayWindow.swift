@@ -13,11 +13,14 @@ let overlayLogger = Logger(
     category: "Core"
 )
 
-class OverlayWindow: NSWindow {
+class OverlayWindow: NSPanel {
     
     var overlay: Overlay?
     var fullsize: Bool
     var overlayClearColorValue: Double
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
     
     init(fullsize: Bool = false, overlayClearColorValue: Double = 1.6) {
         self.fullsize = fullsize
@@ -26,10 +29,20 @@ class OverlayWindow: NSWindow {
         
         
         if fullsize {
-            super.init(contentRect: rect, styleMask: [.fullSizeContentView, .borderless], backing: .buffered, defer: false)
+            super.init(
+                contentRect: rect,
+                styleMask: [.fullSizeContentView, .borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
             level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()))
         } else {
-            super.init(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+            super.init(
+                contentRect: rect,
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
             // Capturing some applications can reorder their windows at the shielding level.
             // Keep the HDR trigger just above shielding so it remains unobscured.
             level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()) + 1)
@@ -40,7 +53,9 @@ class OverlayWindow: NSWindow {
             alphaValue = 1
         }
 
-        // Keep overlays eligible to appear alongside native fullscreen apps.
+        // Keep overlays eligible to appear alongside native fullscreen apps and across Spaces.
+        // Do not set `isFloatingPanel = true`, which would overwrite the explicit window level above.
+        becomesKeyOnlyIfNeeded = true
         collectionBehavior = [.stationary, .canJoinAllSpaces, .ignoresCycle, .canJoinAllApplications, .fullScreenAuxiliary]
         
         animationBehavior = .none
@@ -114,7 +129,8 @@ final class OverlayWindowController: NSWindowController, NSWindowDelegate {
     ) {
         self.screen = screen
         self.fullsize = fullsize
-        self.currentAnchorIndex = max(0, initialAnchorIndex)
+        let anchorCount = Self.triggerAnchors(for: screen).count
+        self.currentAnchorIndex = anchorCount > 0 ? (max(0, initialAnchorIndex) % anchorCount) : 0
         let overlayWindow = OverlayWindow(fullsize: fullsize, overlayClearColorValue: overlayClearColorValue)
         overlayWindow.title = "BrightIntosh Overlay \(String(describing: screen.displayId))"
         
@@ -189,6 +205,15 @@ final class OverlayWindowController: NSWindowController, NSWindowDelegate {
     func setHighFrequencyRendering(_ enabled: Bool) {
         (self.window as? OverlayWindow)?.setHighFrequencyRendering(enabled)
     }
+
+    func orderFrontOnActiveSpace() {
+        guard let window = self.window as? OverlayWindow, window.isVisible else { return }
+        if !fullsize {
+            reposition(screen: screen)
+        }
+        window.orderFrontRegardless()
+        window.overlay?.draw()
+    }
     
     func reposition(screen: NSScreen) {
         let targetPosition = getIdealPosition(screen: screen)
@@ -198,14 +223,14 @@ final class OverlayWindowController: NSWindowController, NSWindowDelegate {
     }
     
     func getIdealPosition(screen: NSScreen) -> CGPoint {
-        let anchors = triggerAnchors(for: screen)
-        let safeIndex = min(max(currentAnchorIndex, 0), anchors.count - 1)
+        let anchors = Self.triggerAnchors(for: screen)
+        let safeIndex = anchors.isEmpty ? 0 : (max(0, currentAnchorIndex) % anchors.count)
         return anchors[safeIndex]
     }
 
     /// Corner anchors tucked just inside rounded display corners so the 1x1 trigger stays
     /// unobtrusive while remaining clear of display corner masks and top-center camera housings.
-    private func triggerAnchors(for screen: NSScreen) -> [CGPoint] {
+    private static func triggerAnchors(for screen: NSScreen) -> [CGPoint] {
         let frame = screen.frame
         guard frame.width >= 12, frame.height >= 12 else {
             return [CGPoint(x: frame.minX, y: max(frame.minY, frame.maxY - 1))]
@@ -248,7 +273,7 @@ final class OverlayWindowController: NSWindowController, NSWindowDelegate {
             return false
         }
 
-        let anchors = triggerAnchors(for: screen)
+        let anchors = Self.triggerAnchors(for: screen)
         let now = Date()
         let requiredInterval = consecutiveOcclusionRelocations >= anchors.count
             ? allAnchorsOccludedRetryInterval
@@ -289,11 +314,13 @@ final class OverlayWindowController: NSWindowController, NSWindowDelegate {
     var visibilityDiagnosticContext: String {
         guard let window else { return "window unavailable" }
         let currentScreen = window.screen
-        let anchorsCount = triggerAnchors(for: screen).count
-        let anchorDescription = fullsize ? "fullsize" : "\(currentAnchorIndex + 1)/\(anchorsCount)"
+        let anchorsCount = Self.triggerAnchors(for: screen).count
+        let normalizedAnchor = anchorsCount > 0 ? (max(0, currentAnchorIndex) % anchorsCount) + 1 : 0
+        let anchorDescription = fullsize ? "fullsize" : "\(normalizedAnchor)/\(anchorsCount)"
         return "window \(window.windowNumber), level \(window.level.rawValue), " +
             "shielding level \(CGShieldingWindowLevel()), anchor \(anchorDescription), " +
-            "visible \(window.isVisible), occlusion-visible \(window.occlusionState.contains(.visible)), " +
+            "visible \(window.isVisible), onActiveSpace \(window.isOnActiveSpace), " +
+            "occlusion-visible \(window.occlusionState.contains(.visible)), " +
             "frame \(window.frame), actual display \(currentScreen?.displayId.map(String.init) ?? "none"), " +
             "actual screen frame \(currentScreen.map { String(describing: $0.frame) } ?? "none"), " +
             "target display \(screen.displayId.map(String.init) ?? "none"), target screen frame \(screen.frame)"
@@ -319,10 +346,12 @@ final class OverlayWindowController: NSWindowController, NSWindowDelegate {
 
         // Initial "not visible -> visible" after ordering in is expected and not worth recording.
         if !(isInitialState && visible) {
-            let anchorsCount = triggerAnchors(for: screen).count
+            let anchorsCount = Self.triggerAnchors(for: screen).count
+            let normalizedAnchor = anchorsCount > 0 ? (max(0, currentAnchorIndex) % anchorsCount) + 1 : 0
             BrightnessDiagnosticHistory.record(
                 "HDR trigger for display \(screen.displayId.map(String.init) ?? "none") became " +
-                "\(visible ? "visible" : "occluded"); anchor \(currentAnchorIndex + 1)/\(anchorsCount), foreground " +
+                "\(visible ? "visible" : "occluded"); anchor \(normalizedAnchor)/\(anchorsCount), " +
+                "onActiveSpace \(window.isOnActiveSpace), foreground " +
                 "\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "unavailable"), " +
                 "max EDR \(String(format: "%.4f", screen.maximumExtendedDynamicRangeColorComponentValue)), " +
                 "window \(window.windowNumber), frame \(window.frame), on display " +
