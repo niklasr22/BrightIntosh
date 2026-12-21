@@ -54,6 +54,21 @@ class BrightIntoshAppDelegate: NSObject {
         KeyboardShortcuts.onKeyUp(for: .openSettings, action: {
             self.showSettingsWindow()
         })
+
+        updateBrightnessStepShortcuts()
+        BrightIntoshSettings.shared.addListener(setting: "fineGrainedBrightnessControl") {
+            self.updateBrightnessStepShortcuts()
+        }
+    }
+
+    /// The increase/decrease brightness shortcuts only have an effect with fine-grained
+    /// brightness control, so only hold their global hotkeys while it is enabled.
+    private func updateBrightnessStepShortcuts() {
+        if BrightIntoshSettings.shared.fineGrainedBrightnessControl {
+            KeyboardShortcuts.enable(.increaseBrightness, .decreaseBrightness)
+        } else {
+            KeyboardShortcuts.disable(.increaseBrightness, .decreaseBrightness)
+        }
     }
     
     @objc func toggleBrightIntosh() {
