@@ -115,9 +115,11 @@ final class OverlayWindowController: NSWindowController, NSWindowDelegate {
 
     private var currentAnchorIndex: Int
     private var isRepositioning = false
+    private var openedAt: Date?
     private var lastOcclusionRecoveryDate: Date?
     private var consecutiveOcclusionRelocations = 0
     private var didLogAllAnchorsOccluded = false
+    private let initialOcclusionGraceInterval: TimeInterval = 0.5
     private let minimumOcclusionRecoveryInterval: TimeInterval = 1.5
     private let allAnchorsOccludedRetryInterval: TimeInterval = 30
     
@@ -158,6 +160,7 @@ final class OverlayWindowController: NSWindowController, NSWindowDelegate {
             window?.alphaValue = 1
         }
         window.displayIfNeeded()
+        openedAt = Date()
         window.orderFrontRegardless()
         window.overlay?.draw()
         
@@ -275,6 +278,9 @@ final class OverlayWindowController: NSWindowController, NSWindowDelegate {
 
         let anchors = Self.triggerAnchors(for: screen)
         let now = Date()
+        if let openedAt, now.timeIntervalSince(openedAt) < initialOcclusionGraceInterval {
+            return false
+        }
         let requiredInterval = consecutiveOcclusionRelocations >= anchors.count
             ? allAnchorsOccludedRetryInterval
             : minimumOcclusionRecoveryInterval
