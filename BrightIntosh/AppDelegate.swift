@@ -68,6 +68,8 @@ class BrightIntoshAppDelegate: NSObject {
             KeyboardShortcuts.enable(.increaseBrightness, .decreaseBrightness)
         } else {
             KeyboardShortcuts.disable(.increaseBrightness, .decreaseBrightness)
+            // Disabling works per key combination, so restore other shortcuts that share one.
+            KeyboardShortcuts.enable(.toggleBrightIntosh, .openSettings)
         }
     }
     
