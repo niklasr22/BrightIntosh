@@ -55,22 +55,33 @@ class BrightIntoshAppDelegate: NSObject {
             self.showSettingsWindow()
         })
 
-        updateBrightnessStepShortcuts()
+        Self.updateBrightnessStepShortcuts()
         BrightIntoshSettings.shared.addListener(setting: "fineGrainedBrightnessControl") {
-            self.updateBrightnessStepShortcuts()
+            Self.updateBrightnessStepShortcuts()
         }
     }
 
     /// The increase/decrease brightness shortcuts only have an effect with fine-grained
     /// brightness control, so only hold their global hotkeys while it is enabled.
-    private func updateBrightnessStepShortcuts() {
-        if BrightIntoshSettings.shared.fineGrainedBrightnessControl {
-            KeyboardShortcuts.enable(.increaseBrightness, .decreaseBrightness)
-        } else {
-            KeyboardShortcuts.disable(.increaseBrightness, .decreaseBrightness)
-            // Disabling works per key combination, so restore other shortcuts that share one.
-            KeyboardShortcuts.enable(.toggleBrightIntosh, .openSettings)
+    /// If another action already uses the same key combination, they are unassigned.
+    static func updateBrightnessStepShortcuts() {
+        let stepNames: [KeyboardShortcuts.Name] = [.increaseBrightness, .decreaseBrightness]
+        let otherNames: [KeyboardShortcuts.Name] = [.toggleBrightIntosh, .openSettings]
+
+        let takenShortcuts = otherNames.compactMap { KeyboardShortcuts.getShortcut(for: $0) }
+        for name in stepNames {
+            if let shortcut = KeyboardShortcuts.getShortcut(for: name), takenShortcuts.contains(shortcut) {
+                KeyboardShortcuts.setShortcut(nil, for: name)
+            }
         }
+
+        if BrightIntoshSettings.shared.fineGrainedBrightnessControl {
+            KeyboardShortcuts.enable(stepNames)
+        } else {
+            KeyboardShortcuts.disable(stepNames)
+        }
+        // Unassigning a shortcut releases its key combination, even if another action uses it.
+        KeyboardShortcuts.enable(otherNames)
     }
     
     @objc func toggleBrightIntosh() {
