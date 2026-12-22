@@ -418,15 +418,19 @@ struct BasicSettings: View {
                 }
                 Section(header: Text("Shortcuts").bold()) {
                     KeyboardShortcuts.Recorder(
-                        "Toggle increased brightness:", name: .toggleBrightIntosh)
+                        "Toggle increased brightness:", name: .toggleBrightIntosh,
+                        onChange: { _ in BrightIntoshAppDelegate.updateBrightnessStepShortcuts() })
                     if fineGrainedBrightnessControl {
                         KeyboardShortcuts.Recorder(
-                            "Increase brightness:", name: .increaseBrightness)
+                            "Increase brightness:", name: .increaseBrightness,
+                            onChange: { _ in BrightIntoshAppDelegate.updateBrightnessStepShortcuts() })
                         KeyboardShortcuts.Recorder(
-                            "Decrease brightness:", name: .decreaseBrightness)
+                            "Decrease brightness:", name: .decreaseBrightness,
+                            onChange: { _ in BrightIntoshAppDelegate.updateBrightnessStepShortcuts() })
                     }
                     KeyboardShortcuts.Recorder(
-                        "Open settings:", name: .openSettings)
+                        "Open settings:", name: .openSettings,
+                        onChange: { _ in BrightIntoshAppDelegate.updateBrightnessStepShortcuts() })
                 }
                 Section(
                     header: Text("General").bold(),
