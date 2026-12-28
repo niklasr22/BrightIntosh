@@ -8,6 +8,67 @@
 import Cocoa
 import KeyboardShortcuts
 
+/// Custom `NSSlider` subclass that tracks drags directly via `NSWindow.trackEvents` so
+/// `NSMenu`'s menu-tracking loop cannot throttle or drop drag events while sliding.
+private final class MenuBrightnessSlider: NSSlider {
+    var onTrackingEnded: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled, let window else {
+            super.mouseDown(with: event)
+            return
+        }
+
+        updateValue(for: event, forceSend: true)
+
+        window.trackEvents(
+            matching: [.leftMouseDragged, .leftMouseUp],
+            timeout: NSEvent.foreverDuration,
+            mode: .eventTracking
+        ) { [weak self] trackingEvent, stop in
+            guard let self, let trackingEvent else {
+                stop.pointee = true
+                return
+            }
+            let isMouseUp = trackingEvent.type == .leftMouseUp
+            self.updateValue(for: trackingEvent, forceSend: isMouseUp)
+            if isMouseUp {
+                stop.pointee = true
+            }
+        }
+
+        onTrackingEnded?()
+    }
+
+    private func updateValue(for event: NSEvent, forceSend: Bool) {
+        let localPoint = convert(event.locationInWindow, from: nil)
+        let knobWidth: CGFloat
+        if let sliderCell = cell as? NSSliderCell {
+            let rectWidth = sliderCell.knobRect(flipped: isFlipped).width
+            knobWidth = rectWidth > 0 ? rectWidth : sliderCell.knobThickness
+        } else {
+            knobWidth = 16
+        }
+        let inset = min(bounds.width / 2, max(0, knobWidth / 2))
+        let usableWidth = max(1, bounds.width - (inset * 2))
+        let rawFraction = (localPoint.x - inset) / usableWidth
+        let fraction = userInterfaceLayoutDirection == .rightToLeft
+            ? (1.0 - rawFraction)
+            : rawFraction
+        let clampedFraction = min(max(fraction, 0.0), 1.0)
+        let newValue = minValue + (maxValue - minValue) * Double(clampedFraction)
+
+        let changed = abs(newValue - doubleValue) > 0.0001
+        if changed {
+            doubleValue = newValue
+            needsDisplay = true
+        }
+        if changed || forceSend {
+            sendAction(action, to: target)
+        }
+    }
+}
+
 @MainActor
 class StatusBarMenu : NSObject, NSMenuDelegate {
     private var brightnessSliderContainerView: NSView?
@@ -162,8 +223,9 @@ class StatusBarMenu : NSObject, NSMenuDelegate {
         }
         
         BrightIntoshSettings.shared.addListener(setting: "brightness") {
-            if !self.isOpen && !self.isTrackingBrightnessSlider {
-                self.updateMenu()
+            if !self.isTrackingBrightnessSlider {
+                self.brightnessSlider.floatValue = BrightIntoshSettings.shared.brightness
+                self.brightnessValueDisplay.stringValue = "\(Int(round(BrightIntoshSettings.shared.brightness * 100.0)))%"
             }
         }
         
@@ -392,15 +454,22 @@ class StatusBarMenu : NSObject, NSMenuDelegate {
         let container = NSView(
             frame: NSRect(x: 0, y: 0, width: menu.minimumWidth, height: containerHeight)
         )
+        container.wantsLayer = true
         brightnessSliderContainerView = container
         
-        let slider = NSSlider(
+        let slider = MenuBrightnessSlider(
             value: Double(BrightIntoshSettings.shared.brightness),
             minValue: 0,
             maxValue: 1,
             target: self,
             action: #selector(brightnessSliderMoved)
         )
+        slider.isContinuous = true
+        slider.onTrackingEnded = { [weak self] in
+            self?.isTrackingBrightnessSlider = false
+            BrightIntoshSettings.shared.flushPendingBrightnessPersistence()
+        }
+        slider.sizeToFit()
         container.addSubview(slider)
         
         let valueDisplay = NSTextField(string: "\(Int(round(BrightIntoshSettings.shared.brightness * 100.0)))%")
@@ -409,6 +478,7 @@ class StatusBarMenu : NSObject, NSMenuDelegate {
         valueDisplay.isBordered = false
         valueDisplay.isSelectable = false
         valueDisplay.drawsBackground = false
+        valueDisplay.font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         container.addSubview(valueDisplay)
         
         layoutBrightnessSlider(in: container, slider: slider, valueDisplay: valueDisplay)
@@ -449,11 +519,12 @@ class StatusBarMenu : NSObject, NSMenuDelegate {
             width: valueWidth,
             height: valueHeight
         )
+        let sliderHeight = slider.fittingSize.height > 0 ? slider.fittingSize.height : container.frame.height
         slider.frame = NSRect(
             x: horizontalPadding,
-            y: 0,
+            y: floor((container.frame.height - sliderHeight) / 2),
             width: max(0, valueX - horizontalPadding * 2),
-            height: container.frame.height
+            height: sliderHeight
         )
     }
     
@@ -571,7 +642,10 @@ class StatusBarMenu : NSObject, NSMenuDelegate {
     @objc func brightnessSliderMoved(slider: NSSlider) {
         isTrackingBrightnessSlider = true
         let value = slider.floatValue
-        brightnessValueDisplay.stringValue = "\(Int(round(value * 100.0)))%"
+        let formattedValue = "\(Int(round(value * 100.0)))%"
+        if brightnessValueDisplay.stringValue != formattedValue {
+            brightnessValueDisplay.stringValue = formattedValue
+        }
         BrightIntoshSettings.shared.brightness = value
     }
 
@@ -712,6 +786,7 @@ class StatusBarMenu : NSObject, NSMenuDelegate {
     func menuDidClose(_ menu: NSMenu) {
         isOpen = false
         isTrackingBrightnessSlider = false
+        BrightIntoshSettings.shared.flushPendingBrightnessPersistence()
         self.stopRemainingTimePoller()
         stopHDRCooldownMenuRefreshTimer()
     }

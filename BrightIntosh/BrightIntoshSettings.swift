@@ -16,6 +16,10 @@ extension UserDefaults {
     @objc dynamic var cliBrightness: Float {
         return float(forKey: "cliBrightness")
     }
+
+    @objc dynamic var preserveColorAccuracy: Bool {
+        return bool(forKey: "preserveColorAccuracy")
+    }
 }
 
 @MainActor
@@ -92,6 +96,16 @@ class BrightIntoshSettings {
             callListeners(setting: "waitForHDRBeforeIncreasingBrightness")
         }
     }
+
+    /// Hidden preference for a future color-accuracy toggle. When `true`, disables non-linear
+    /// SDR midtone gamma lift while system EDR headroom is capped at 1.0.
+    public var preserveColorAccuracy: Bool = BrightIntoshSettings.getUserDefault(key: "preserveColorAccuracy", defaultValue: false) {
+        didSet {
+            guard oldValue != preserveColorAccuracy else { return }
+            BrightIntoshSettings.defaults.setValue(preserveColorAccuracy, forKey: "preserveColorAccuracy")
+            callListeners(setting: "preserveColorAccuracy")
+        }
+    }
     
     public var fineGrainedBrightnessControl: Bool = BrightIntoshSettings.getUserDefault(key: "fineGrainedBrightnessControl", defaultValue: false) {
         didSet {
@@ -100,6 +114,8 @@ class BrightIntoshSettings {
         }
     }
     
+    private var brightnessPersistenceTask: Task<Void, Never>?
+
     public var brightness: Float = BrightIntoshSettings.getUserDefault(key: "brightness", defaultValue: 1.0) {
         didSet {
             let clampedBrightness = min(max(brightness, 0), 1)
@@ -109,8 +125,25 @@ class BrightIntoshSettings {
             guard abs(oldValue - clampedBrightness) > 0.0001 else {
                 return
             }
-            BrightIntoshSettings.defaults.setValue(brightness, forKey: "brightness")
+            scheduleBrightnessPersistence(clampedBrightness)
             callListeners(setting: "brightness")
+        }
+    }
+
+    public func flushPendingBrightnessPersistence() {
+        guard brightnessPersistenceTask != nil else { return }
+        brightnessPersistenceTask?.cancel()
+        brightnessPersistenceTask = nil
+        BrightIntoshSettings.defaults.setValue(brightness, forKey: "brightness")
+    }
+
+    private func scheduleBrightnessPersistence(_ value: Float) {
+        brightnessPersistenceTask?.cancel()
+        brightnessPersistenceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled else { return }
+            BrightIntoshSettings.defaults.setValue(value, forKey: "brightness")
+            self?.brightnessPersistenceTask = nil
         }
     }
     
@@ -210,6 +243,7 @@ class BrightIntoshSettings {
     
     var activeObserver: NSKeyValueObservation?
     var cliBrightnessObserver: NSKeyValueObservation?
+    var preserveColorAccuracyObserver: NSKeyValueObservation?
 
     init() {
         migrateUserDefaultsToAppGroups();
@@ -229,6 +263,14 @@ class BrightIntoshSettings {
                 }
             }
         })
+        preserveColorAccuracyObserver = BrightIntoshSettings.defaults.observe(\.preserveColorAccuracy, options: [.new], changeHandler: { (_, _) in
+            Task { @MainActor in
+                let updated = BrightIntoshSettings.defaults.bool(forKey: "preserveColorAccuracy")
+                if updated != self.preserveColorAccuracy {
+                    self.preserveColorAccuracy = updated
+                }
+            }
+        })
         
     }
     
@@ -240,6 +282,7 @@ class BrightIntoshSettings {
         showIncompatibleAppsNotice = BrightIntoshSettings.getUserDefault(key: "showIncompatibleAppsInterferenceNotice", defaultValue: true)
         useAlternateBrightnessBackend = BrightIntoshSettings.getUserDefault(key: "useAlternateBrightnessBackend", defaultValue: false)
         waitForHDRBeforeIncreasingBrightness = BrightIntoshSettings.getUserDefault(key: "waitForHDRBeforeIncreasingBrightness", defaultValue: false)
+        preserveColorAccuracy = BrightIntoshSettings.getUserDefault(key: "preserveColorAccuracy", defaultValue: false)
         fineGrainedBrightnessControl = BrightIntoshSettings.getUserDefault(key: "fineGrainedBrightnessControl", defaultValue: false)
         brightness = BrightIntoshSettings.getUserDefault(key: "brightness", defaultValue: 1.0)
         hideMenuBarItem = BrightIntoshSettings.getUserDefault(key: "hideMenuBarItem", defaultValue: false)

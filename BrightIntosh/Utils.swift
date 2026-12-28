@@ -120,8 +120,12 @@ private func timeoutErrorMessage(_ context: String, seconds: Double) -> String {
 }
 
 
+private func matchesExternalDisplayName(_ localizedName: String, baseName: String) -> Bool {
+    localizedName == baseName || localizedName.hasPrefix("\(baseName) (")
+}
+
 func isExternalXDRDisplay(screen: NSScreen) -> Bool {
-    externalXdrDisplays.contains(screen.localizedName)
+    externalXdrDisplays.contains { matchesExternalDisplayName(screen.localizedName, baseName: $0) }
 }
 
 @MainActor func isScreenSupportedForBrightIntosh(
@@ -182,19 +186,22 @@ func isClamshellClosed() -> Bool? {
     return nil
 }
 
-func getModelIdentifier() -> String? {
+private let cachedModelIdentifier: String? = {
     let service = IOServiceGetMatchingService(
         kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"))
-    var modelIdentifier: String?
+    guard service != 0 else { return nil }
+    defer { IOObjectRelease(service) }
     if let modelData = IORegistryEntryCreateCFProperty(
         service, "model" as CFString, kCFAllocatorDefault, 0
-    ).takeRetainedValue() as? Data {
-        modelIdentifier = String(data: modelData, encoding: .utf8)?.trimmingCharacters(
+    )?.takeRetainedValue() as? Data {
+        return String(data: modelData, encoding: .utf8)?.trimmingCharacters(
             in: .controlCharacters)
     }
+    return nil
+}()
 
-    IOObjectRelease(service)
-    return modelIdentifier
+func getModelIdentifier() -> String? {
+    cachedModelIdentifier
 }
 
 func isDeviceSupported() -> Bool {
@@ -204,14 +211,23 @@ func isDeviceSupported() -> Bool {
     return false
 }
 
+func isBuiltInProledDisplay(_ screen: NSScreen) -> Bool {
+    guard let displayId = screen.displayId,
+          CGDisplayIsBuiltin(displayId) != 0,
+          let device = getModelIdentifier() else {
+        return false
+    }
+    return proledDevices.contains(device)
+}
+
 // Reference bonus gamma for a max EDR value
 func getScreenRefGamma(_ screen: NSScreen) -> (Float, Float) {
+    if isBuiltInProledDisplay(screen) {
+        // 2000 nits peak at 600 nits SDR; 1000 nits sustained full-screen
+        return (3.33, 0.55)
+    }
     if let displayId = screen.displayId, CGDisplayIsBuiltin(displayId) != 0 {
         let device = getModelIdentifier()
-        if let device, proledDevices.contains(device) {
-            // 2000 nits peak at 600 nits SDR; 1000 nits sustained full-screen
-            return (3.33, 0.55)
-        }
         if let device,
             sdr600nitsDevices.contains(device)
         {
@@ -219,7 +235,15 @@ func getScreenRefGamma(_ screen: NSScreen) -> (Float, Float) {
         }
         return (3.2, 0.59)
     }
-    // Studio/Pro Display XDR
+    if matchesExternalDisplayName(screen.localizedName, baseName: "Studio Display XDR") {
+        // 2000 nits peak at 1000 nits SDR
+        return (2.0, 0.6)
+    }
+    if matchesExternalDisplayName(screen.localizedName, baseName: "Pro Display XDR") {
+        // 1600 nits peak at 500 nits SDR
+        return (3.2, 0.6)
+    }
+    // Other external XDR displays
     return (2.66, 0.6)
 }
 
@@ -309,20 +333,45 @@ private func appendSettingsDiagnostics(to report: inout String) {
         report += " - Clamshell closed: unknown\n"
     }
     report += " - Low Power Mode: \(ProcessInfo.processInfo.isLowPowerModeEnabled)\n"
+    report += " - Running instances with bundle ID: \(sameBundleRunningInstanceCount())\n"
     
     report += "Settings:\n"
     report += " - Increased brightness active: \(settings.brightintoshActive)\n"
     report += " - Fine grained brightness control: \(settings.fineGrainedBrightnessControl)\n"
     report += " - Brightness slider value: \(String(format: "%.2f", settings.brightness))\n"
     report += " - Wait for HDR before increasing brightness: \(settings.waitForHDRBeforeIncreasingBrightness)\n"
+    report += " - Preserve color accuracy (disable SDR midtone lift): \(settings.preserveColorAccuracy)\n"
     report += " - Brightness backend: \(settings.useAlternateBrightnessBackend ? "alternate" : "gamma")\n"
     report += " - Built-in XDR displays only: \(settings.brightIntoshOnlyOnBuiltIn)\n"
     report += " - Disable when lid closed: \(settings.disableWhenLidClosed)\n"
     report += " - Show HDR retry cooldown notice: \(settings.showHDRRetryCooldownNotice)\n"
     report += " - Show incompatible apps notice: \(settings.showIncompatibleAppsNotice)\n"
+    report += " - Show in Dock: \(settings.showInDock)\n"
+    report += " - Activation policy: \(activationPolicyDescription(NSApp.activationPolicy()))\n"
     if let lastBrightnessFailureReason = SupportReportContext.lastBrightnessFailureReason {
         report += " - Last brightness failure reason: \(lastBrightnessFailureReason)\n"
     }
+}
+
+private func activationPolicyDescription(_ policy: NSApplication.ActivationPolicy) -> String {
+    switch policy {
+    case .regular: return "regular"
+    case .accessory: return "accessory"
+    case .prohibited: return "prohibited"
+    @unknown default: return "unknown(\(policy.rawValue))"
+    }
+}
+
+@MainActor
+private func sameBundleRunningInstanceCount() -> Int {
+    guard let bundleIdentifier = Bundle.main.bundleIdentifier else {
+        return 1
+    }
+    let count = NSRunningApplication
+        .runningApplications(withBundleIdentifier: bundleIdentifier)
+        .filter { !$0.isTerminated }
+        .count
+    return max(1, count)
 }
 
 @MainActor
@@ -337,12 +386,17 @@ private func appendDisplayDiagnostics(to report: inout String) {
     for screen in NSScreen.screens {
         let displayId = screen.displayId.map(String.init) ?? "N/A"
         let maxEdr = screen.maximumExtendedDynamicRangeColorComponentValue
+        let potentialEdr = screen.maximumPotentialExtendedDynamicRangeColorComponentValue
+        let referenceEdr = screen.maximumReferenceExtendedDynamicRangeColorComponentValue
         let hdrReady = Double(maxEdr) > hdrReadyReportThreshold
         let builtIn = isBuiltInScreen(screen: screen)
         let externalXdr = isExternalXDRDisplay(screen: screen)
         let brightIntoshTarget = xdrTargets.contains { $0.displayId == screen.displayId }
+        let insets = screen.safeAreaInsets
+        let hasTopAuxiliaryAreas = screen.auxiliaryTopLeftArea != nil || screen.auxiliaryTopRightArea != nil
         report += " - \(screen.localizedName) (id \(displayId)): \(Int(screen.frame.width))x\(Int(screen.frame.height))px\n"
-        report += "   · max EDR: \(String(format: "%.4f", maxEdr)) (HDR ready if > \(hdrReadyReportThreshold): \(hdrReady))\n"
+        report += "   · current/potential/reference EDR: \(String(format: "%.4f/%.4f/%.4f", maxEdr, potentialEdr, referenceEdr)) (HDR ready if > \(hdrReadyReportThreshold): \(hdrReady))\n"
+        report += "   · safeAreaInsets top/left/bottom/right: \(Int(insets.top))/\(Int(insets.left))/\(Int(insets.bottom))/\(Int(insets.right)), top auxiliary areas: \(hasTopAuxiliaryAreas)\n"
         report += "   · built-in: \(builtIn), external XDR name match: \(externalXdr), BrightIntosh target: \(brightIntoshTarget)\n"
     }
 }
